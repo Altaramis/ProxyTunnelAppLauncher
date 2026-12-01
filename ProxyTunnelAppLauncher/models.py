@@ -34,6 +34,26 @@ def resolve_text(text: str, global_vars: dict,
     return text
 
 
+def parse_env_text(text: str) -> Dict[str, str]:
+    """Parse un texte « CLE=valeur » (une par ligne, # = commentaire).
+    Lève ValueError(ligne) si une ligne est invalide."""
+    env: Dict[str, str] = {}
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        key, sep, value = line.partition("=")
+        key = key.strip()
+        if not sep or not key:
+            raise ValueError(line)
+        env[key] = value.strip()
+    return env
+
+
+def format_env_text(env: Dict[str, str]) -> str:
+    return "\n".join(f"{k}={v}" for k, v in env.items())
+
+
 class PortRangeExhaustedError(Exception):
     pass
 
@@ -79,6 +99,8 @@ class CommandEntry:
     local_port: Optional[int] = None
     keep_app_on_kill: bool = False
     no_auto_cmd: bool = False
+    env: Dict[str, str] = field(default_factory=dict)
+    cwd: str = ""
 
     def to_dict(self) -> dict:
         return {
@@ -93,6 +115,8 @@ class CommandEntry:
             "local_port": self.local_port,
             "keep_app_on_kill": self.keep_app_on_kill,
             "no_auto_cmd": self.no_auto_cmd,
+            "env": self.env,
+            "cwd": self.cwd,
         }
 
     @staticmethod
@@ -109,6 +133,8 @@ class CommandEntry:
             local_port=int(d["local_port"]) if d.get("local_port") else None,
             keep_app_on_kill=bool(d.get("keep_app_on_kill", False)),
             no_auto_cmd=bool(d.get("no_auto_cmd", False)),
+            env={str(k): str(v) for k, v in (d.get("env") or {}).items()},
+            cwd=d.get("cwd", "") or "",
         )
 
 
@@ -130,6 +156,7 @@ class AppSettings:
     log_file_level: str = "INFO"
     language: str = "fr_FR"
     variables: Dict[str, str] = field(default_factory=lambda: dict(DEFAULT_VARIABLES))
+    env: Dict[str, str] = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         return {
@@ -141,6 +168,7 @@ class AppSettings:
             "log_file_level": self.log_file_level,
             "language": self.language,
             "variables": self.variables,
+            "env": self.env,
         }
 
     @staticmethod
@@ -154,4 +182,5 @@ class AppSettings:
             log_file_level=d.get("log_file_level", "INFO"),
             language=d.get("language", "fr_FR"),
             variables=d.get("variables", dict(DEFAULT_VARIABLES)),
+            env={str(k): str(v) for k, v in (d.get("env") or {}).items()},
         )

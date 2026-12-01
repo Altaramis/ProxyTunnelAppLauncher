@@ -5,10 +5,12 @@ from typing import List, Optional
 from PyQt6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
     QGroupBox, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton,
-    QSpinBox, QVBoxLayout, QWidget,
+    QPlainTextEdit, QSpinBox, QVBoxLayout, QWidget,
 )
 
-from ...models import CommandEntry, ProxyProfile, resolve_text
+from ...models import (
+    CommandEntry, ProxyProfile, format_env_text, parse_env_text, resolve_text,
+)
 
 
 class CommandDialog(QDialog):
@@ -20,8 +22,14 @@ class CommandDialog(QDialog):
                  existing_names: Optional[List[str]] = None):
         super().__init__(parent)
         self.result_command: Optional[CommandEntry] = None
-        self._proxies = proxies or []
-        self._global_vars = global_vars or {}
+        # Copies : proxies / variables créés depuis ce dialogue, relus par l'appelant
+        # (proxies, global_vars) même si la commande est annulée.
+        self.proxies: List[ProxyProfile] = list(proxies or [])
+        self.global_vars: dict = dict(global_vars or {})
+        self.proxies_changed = False
+        self.variables_changed = False
+        self._proxies = self.proxies
+        self._global_vars = self.global_vars
         self._existing_names = existing_names or []
         self._initial_name = initial.name if initial else None
         c = initial
@@ -47,11 +55,13 @@ class CommandDialog(QDialog):
         form_target = QFormLayout(grp_target)
 
         self.target_host_edit = QLineEdit(c.target_host if c else "192.168.0.1")
+        self.target_host_edit.textChanged.connect(self._update_preview)
         form_target.addRow(self.tr("IP distante"), self.target_host_edit)
 
         self.target_port_spin = QSpinBox()
         self.target_port_spin.setRange(1, 65535)
         self.target_port_spin.setValue(c.target_port if c else 3389)
+        self.target_port_spin.valueChanged.connect(self._update_preview)
         form_target.addRow(self.tr("Port distant"), self.target_port_spin)
 
         local_port_row = QWidget()
@@ -86,7 +96,25 @@ class CommandDialog(QDialog):
                 self.proxy_combo.setItemData(1, "#e74c3c",
                                               Qt.ItemDataRole.ForegroundRole
                                               if hasattr(Qt, 'ItemDataRole') else 33)
-        form_target.addRow(self.tr("Proxy SOCKS5"), self.proxy_combo)
+        self.proxy_combo.currentIndexChanged.connect(self._on_proxy_changed)
+        proxy_row = QWidget()
+        proxy_lay = QHBoxLayout(proxy_row)
+        proxy_lay.setContentsMargins(0, 0, 0, 0)
+        proxy_lay.setSpacing(4)
+        new_proxy_btn = QPushButton(self.tr("Nouveau…"))
+        new_proxy_btn.setToolTip(self.tr("Créer un nouveau profil proxy SOCKS5"))
+        new_proxy_btn.clicked.connect(self._new_proxy)
+        proxy_lay.addWidget(self.proxy_combo, 1)
+        proxy_lay.addWidget(new_proxy_btn)
+        form_target.addRow(self.tr("Proxy SOCKS5"), proxy_row)
+
+        self.direct_lbl = QLabel(self.tr(
+            "Sans proxy : la commande est lancée directement, sans tunnel. "
+            "{bind_ip} et {bind_port} valent alors l'IP et le port distants."
+        ))
+        self.direct_lbl.setStyleSheet("color:gray;font-style:italic;")
+        self.direct_lbl.setWordWrap(True)
+        form_target.addRow("", self.direct_lbl)
 
         layout.addWidget(grp_target)
 
@@ -123,23 +151,20 @@ class CommandDialog(QDialog):
             btn.setStyleSheet("font-family:monospace;padding:0 6px;background:#2980b9;color:white;border-radius:2px;")
             btn.clicked.connect(lambda _, v=var: self._insert_var(v))
             var_lay.addWidget(btn)
-        if self._global_vars:
-            sep = QLabel("  |")
-            sep.setStyleSheet("color:gray;")
-            var_lay.addWidget(sep)
-            for vname in sorted(self._global_vars.keys()):
-                raw = self._global_vars[vname]
-                resolved = resolve_text(raw, self._global_vars)
-                tip = (f"= {resolved}" if resolved == raw
-                       else self.tr("Template : {}\nRésolu   : {}").format(raw, resolved))
-                btn = QPushButton(f"{{{vname}}}")
-                btn.setToolTip(tip)
-                btn.setFixedHeight(22)
-                btn.setStyleSheet("font-family:monospace;padding:0 4px;font-weight:bold;font-style:italic;")
-                btn.clicked.connect(lambda _, v=f"{{{vname}}}": self._insert_var(v))
-                var_lay.addWidget(btn)
+        # Boutons des variables globales, reconstruits après édition
+        self._gvar_box = QWidget()
+        self._gvar_lay = QHBoxLayout(self._gvar_box)
+        self._gvar_lay.setContentsMargins(0, 0, 0, 0)
+        self._gvar_lay.setSpacing(4)
+        var_lay.addWidget(self._gvar_box)
         var_lay.addStretch()
+        vars_btn = QPushButton(self.tr("Variables…"))
+        vars_btn.setFixedHeight(22)
+        vars_btn.setToolTip(self.tr("Gérer les variables globales"))
+        vars_btn.clicked.connect(self._edit_variables)
+        var_lay.addWidget(vars_btn)
         form_cmd.addRow("", var_row)
+        self._rebuild_gvar_buttons()
 
         # Preview
         self.preview_edit = QLineEdit()
@@ -147,6 +172,30 @@ class CommandDialog(QDialog):
         self.preview_edit.setPlaceholderText(self.tr("Aperçu de la commande résolue…"))
         self.preview_edit.setStyleSheet("color:gray;")
         form_cmd.addRow(self.tr("Aperçu"), self.preview_edit)
+
+        cwd_row = QWidget()
+        cwd_lay = QHBoxLayout(cwd_row)
+        cwd_lay.setContentsMargins(0, 0, 0, 0)
+        cwd_lay.setSpacing(4)
+        self.cwd_edit = QLineEdit(c.cwd if c else "")
+        self.cwd_edit.setPlaceholderText(self.tr("Dossier du lanceur si vide"))
+        cwd_btn = QPushButton("…")
+        cwd_btn.setFixedWidth(32)
+        cwd_btn.setToolTip(self.tr("Parcourir…"))
+        cwd_btn.clicked.connect(self._browse_cwd)
+        cwd_lay.addWidget(self.cwd_edit)
+        cwd_lay.addWidget(cwd_btn)
+        form_cmd.addRow(self.tr("Dossier de travail"), cwd_row)
+
+        self.env_edit = QPlainTextEdit(format_env_text(c.env) if c else "")
+        self.env_edit.setPlaceholderText(self.tr("CLE=valeur (une par ligne)\nex : DISPLAY={localhost}:0.0"))
+        self.env_edit.setToolTip(self.tr(
+            "Variables d'environnement de l'application, ajoutées à celles du lanceur\n"
+            "et à l'environnement global. « CLE= » (vide) supprime la variable.\n"
+            "Variables {bind_ip}, {bind_port} et globales utilisables."
+        ))
+        self.env_edit.setFixedHeight(70)
+        form_cmd.addRow(self.tr("Environnement"), self.env_edit)
 
         self.console_chk = QCheckBox(self.tr("Ouvrir dans une fenêtre console (SSH, telnet…)"))
         self.console_chk.setChecked(c.console if c else False)
@@ -184,7 +233,65 @@ class CommandDialog(QDialog):
         btns.rejected.connect(self.reject)
         layout.addWidget(btns)
 
+        self._on_proxy_changed()
+
+    def _is_direct(self) -> bool:
+        return not self.proxy_combo.currentData()
+
+    def _on_proxy_changed(self, *_):
+        """Sans proxy : pas de tunnel, donc pas de port local ni d'options liées au tunnel."""
+        direct = self._is_direct()
+        if direct:
+            self.no_auto_cmd_chk.setChecked(False)
+            self.keep_app_on_kill_chk.setChecked(False)
+        self.local_port_chk.setEnabled(not direct)
+        self.local_port_spin.setEnabled(not direct and self.local_port_chk.isChecked())
+        self.no_auto_cmd_chk.setEnabled(not direct)
+        self.keep_app_on_kill_chk.setEnabled(not direct)
+        self.direct_lbl.setVisible(direct)
         self._update_preview()
+
+    def _new_proxy(self):
+        from .proxy_dialog import ProxyProfileDialog
+        dlg = ProxyProfileDialog(self, existing_names=[p.name for p in self.proxies])
+        if dlg.exec() == QDialog.DialogCode.Accepted and dlg.result_proxy:
+            proxy = dlg.result_proxy
+            self.proxies.append(proxy)
+            self.proxies_changed = True
+            self.proxy_combo.addItem(proxy.name, proxy.name)
+            self.proxy_combo.setCurrentIndex(self.proxy_combo.count() - 1)
+
+    def _edit_variables(self):
+        from .variables_dialog import VariablesDialog
+        dlg = VariablesDialog(self, self.global_vars)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.global_vars.clear()
+            self.global_vars.update(dlg.get_result())
+            self.variables_changed = True
+            self._rebuild_gvar_buttons()
+            self._update_preview()
+
+    def _rebuild_gvar_buttons(self):
+        while self._gvar_lay.count():
+            w = self._gvar_lay.takeAt(0).widget()
+            if w:
+                w.deleteLater()
+        if not self._global_vars:
+            return
+        sep = QLabel("  |")
+        sep.setStyleSheet("color:gray;")
+        self._gvar_lay.addWidget(sep)
+        for vname in sorted(self._global_vars.keys()):
+            raw = self._global_vars[vname]
+            resolved = resolve_text(raw, self._global_vars)
+            tip = (f"= {resolved}" if resolved == raw
+                   else self.tr("Template : {}\nRésolu   : {}").format(raw, resolved))
+            btn = QPushButton(f"{{{vname}}}")
+            btn.setToolTip(tip)
+            btn.setFixedHeight(22)
+            btn.setStyleSheet("font-family:monospace;padding:0 4px;font-weight:bold;font-style:italic;")
+            btn.clicked.connect(lambda _, v=f"{{{vname}}}": self._insert_var(v))
+            self._gvar_lay.addWidget(btn)
 
     def _on_no_auto_cmd_toggled(self, checked: bool):
         if checked:
@@ -200,9 +307,13 @@ class CommandDialog(QDialog):
         self.cmd_edit.setCursorPosition(pos + len(var))
         self.cmd_edit.setFocus()
 
-    def _update_preview(self):
-        resolved = resolve_text(self.cmd_edit.text(), self._global_vars,
-                                "127.0.0.1", "20000")
+    def _update_preview(self, *_):
+        if self._is_direct():
+            bind_ip = resolve_text(self.target_host_edit.text().strip(), self._global_vars)
+            bind_port = str(self.target_port_spin.value())
+        else:
+            bind_ip, bind_port = "127.0.0.1", "20000"
+        resolved = resolve_text(self.cmd_edit.text(), self._global_vars, bind_ip, bind_port)
         self.preview_edit.setText(resolved)
 
     def _browse_executable(self):
@@ -221,6 +332,13 @@ class CommandDialog(QDialog):
                 insert = f'"{path}"' if " " in path else path
                 self.cmd_edit.setText(text[:pos] + insert + text[pos:])
 
+    def _browse_cwd(self):
+        path = QFileDialog.getExistingDirectory(
+            self, self.tr("Sélectionner le dossier de travail"), self.cwd_edit.text()
+        )
+        if path:
+            self.cwd_edit.setText(path)
+
     def _on_accept(self):
         from PyQt6.QtCore import Qt as _Qt
         name = self.name_edit.text().strip()
@@ -232,15 +350,22 @@ class CommandDialog(QDialog):
                                 self.tr("Le nom « {} » est déjà utilisé par une autre commande.").format(name))
             return
         target_host = self.target_host_edit.text().strip()
-        if not target_host:
+        direct = self._is_direct()
+        if not target_host and not direct:
             QMessageBox.warning(self, self.tr("Erreur"), self.tr("L'IP distante ne peut pas être vide."))
             return
         cmd = self.cmd_edit.text().strip()
         if not cmd:
             QMessageBox.warning(self, self.tr("Erreur"), self.tr("La commande ne peut pas être vide."))
             return
+        try:
+            env = parse_env_text(self.env_edit.toPlainText())
+        except ValueError as e:
+            QMessageBox.warning(self, self.tr("Erreur"), self.tr("Ligne d'environnement invalide (attendu CLE=valeur) : {}").format(e))
+            return
         proxy = self.proxy_combo.currentData() or ""
-        local_port = self.local_port_spin.value() if self.local_port_chk.isChecked() else None
+        local_port = (self.local_port_spin.value()
+                      if self.local_port_chk.isChecked() and not direct else None)
         no_auto_cmd = self.no_auto_cmd_chk.isChecked()
         self.result_command = CommandEntry(
             name=name,
@@ -254,6 +379,8 @@ class CommandDialog(QDialog):
             local_port=local_port,
             keep_app_on_kill=self.keep_app_on_kill_chk.isChecked(),
             no_auto_cmd=no_auto_cmd,
+            env=env,
+            cwd=self.cwd_edit.text().strip(),
         )
         self.accept()
 

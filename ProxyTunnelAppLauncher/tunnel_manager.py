@@ -63,12 +63,14 @@ class SentinelProcess:
 @dataclass
 class TunnelSession:
     command_name: str
-    local_port: int
-    forwarder: SimpleForwarder
+    local_port: Optional[int]           # None en mode direct (sans proxy)
+    forwarder: Optional[SimpleForwarder]
     process: Optional[subprocess.Popen] = None
     keep_alive: bool = False
     keep_app_on_kill: bool = False
     killed: bool = False
+    bind_ip: str = "127.0.0.1"
+    bind_port: str = ""
     _processes: list = field(default_factory=list)
 
 
@@ -83,6 +85,7 @@ class TunnelManager(QObject):
         self._lock = threading.Lock()
         self.log_fn: Callable = log_fn or (lambda level, msg: None)
         self.global_vars: Dict[str, str] = {}
+        self.global_env: Dict[str, str] = {}
 
     # ── Public API ────────────────────────────────────────────────────────
 
@@ -103,9 +106,12 @@ class TunnelManager(QObject):
                 session.command_name = new_name
                 self._sessions[new_name] = session
 
-    def launch(self, cmd: CommandEntry, proxy: ProxyProfile) -> TunnelSession:
+    def launch(self, cmd: CommandEntry, proxy: Optional[ProxyProfile]) -> TunnelSession:
+        """Lance la commande via un tunnel SOCKS5, ou directement si proxy est None."""
         if cmd.name in self._sessions and (cmd.keep_alive or cmd.no_auto_cmd):
             return self._relaunch_process(cmd)
+        if proxy is None:
+            return self._launch_direct(cmd)
         with self._lock:
             if cmd.name in self._sessions:
                 raise RuntimeError(self.tr("Commande '{}' déjà en cours d'exécution").format(cmd.name))
@@ -127,7 +133,8 @@ class TunnelManager(QObject):
 
         session = TunnelSession(command_name=cmd.name, local_port=port, forwarder=f,
                                 keep_alive=cmd.keep_alive or cmd.no_auto_cmd,
-                                keep_app_on_kill=cmd.keep_app_on_kill)
+                                keep_app_on_kill=cmd.keep_app_on_kill,
+                                bind_port=str(port))
 
         with self._lock:
             self._sessions[cmd.name] = session
@@ -139,48 +146,7 @@ class TunnelManager(QObject):
             self.log_fn("INFO", f"[{cmd.name}] démarrage sans commande (no_auto_cmd)")
             return session
 
-        resolved_cmd = resolve_text(cmd.command, self.global_vars, "127.0.0.1", str(port))
-        try:
-            args = shlex.split(resolved_cmd)
-            if cmd.console:
-                if sys.platform == "win32":
-                    proc = subprocess.Popen(args, creationflags=subprocess.CREATE_NEW_CONSOLE)
-                elif sys.platform == "darwin":
-                    proc = self._launch_console_macos(resolved_cmd)
-                else:
-                    proc = self._launch_console_linux(resolved_cmd)
-            else:
-                proc = subprocess.Popen(
-                    args,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    text=True,
-                    encoding="utf-8",
-                    errors="replace",
-                )
-        except Exception as e:
-            self._teardown(cmd.name)
-            raise RuntimeError(self.tr("Impossible de lancer la commande : {}").format(e)) from e
-
-        session.process = proc
-        session._processes.append(proc)
-        exe = os.path.splitext(os.path.basename(args[0]))[0] if args else cmd.name
-        self.log_fn("INFO", f"[{cmd.name}] lancé: {resolved_cmd}")
-
-        if not cmd.console:
-            for pipe, level in ((proc.stdout, "INFO"), (proc.stderr, "WARNING")):
-                threading.Thread(
-                    target=self._pipe_reader,
-                    args=(pipe, cmd.name, level, exe),
-                    daemon=True,
-                ).start()
-
-        threading.Thread(
-            target=self._process_watcher,
-            args=(session, proc),
-            daemon=True,
-        ).start()
-
+        self._start_process(cmd, session, "lancé", teardown_on_error=True)
         return session
 
     def kill(self, command_name: str):
@@ -216,36 +182,43 @@ class TunnelManager(QObject):
 
     # ── Internal ──────────────────────────────────────────────────────────
 
+    def _launch_direct(self, cmd: CommandEntry) -> TunnelSession:
+        """Lance la commande sans tunnel : {bind_ip}/{bind_port} = cible directe."""
+        with self._lock:
+            if cmd.name in self._sessions:
+                raise RuntimeError(self.tr("Commande '{}' déjà en cours d'exécution").format(cmd.name))
+            session = TunnelSession(command_name=cmd.name, local_port=None, forwarder=None,
+                                    keep_app_on_kill=cmd.keep_app_on_kill,
+                                    bind_ip=resolve_text(cmd.target_host, self.global_vars),
+                                    bind_port=str(cmd.target_port))
+            self._sessions[cmd.name] = session
+        self.log_fn("INFO", f"[{cmd.name}] lancement direct (sans proxy)")
+        self._start_process(cmd, session, "lancé", teardown_on_error=True)
+        return session
+
     def _relaunch_process(self, cmd: CommandEntry) -> TunnelSession:
-        """Lance une nouvelle instance de la commande sur le tunnel keep_alive actif.
+        """Lance une nouvelle instance de la commande sur la session active.
         Les instances précédentes continuent de tourner."""
         session = self._sessions[cmd.name]
+        self._start_process(cmd, session, "relancé")
+        return session
+
+    def _start_process(self, cmd: CommandEntry, session: TunnelSession, verb: str,
+                       teardown_on_error: bool = False):
         resolved_cmd = resolve_text(cmd.command, self.global_vars,
-                                    "127.0.0.1", str(session.local_port))
+                                    session.bind_ip, session.bind_port)
         try:
             args = shlex.split(resolved_cmd)
-            if cmd.console:
-                if sys.platform == "win32":
-                    proc = subprocess.Popen(args, creationflags=subprocess.CREATE_NEW_CONSOLE)
-                elif sys.platform == "darwin":
-                    proc = self._launch_console_macos(resolved_cmd)
-                else:
-                    proc = self._launch_console_linux(resolved_cmd)
-            else:
-                proc = subprocess.Popen(
-                    args,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    text=True,
-                    encoding="utf-8",
-                    errors="replace",
-                )
+            proc = self._spawn(cmd, resolved_cmd, args, session.bind_ip, session.bind_port)
         except Exception as e:
+            if teardown_on_error:
+                self._teardown(cmd.name)
             raise RuntimeError(self.tr("Impossible de lancer la commande : {}").format(e)) from e
-        session.process = proc
-        session._processes.append(proc)
+        with self._lock:
+            session.process = proc
+            session._processes.append(proc)
         exe = os.path.splitext(os.path.basename(args[0]))[0] if args else cmd.name
-        self.log_fn("INFO", f"[{cmd.name}] relancé: {resolved_cmd}")
+        self.log_fn("INFO", f"[{cmd.name}] {verb}: {resolved_cmd}")
         if not cmd.console:
             for pipe, level in ((proc.stdout, "INFO"), (proc.stderr, "WARNING")):
                 threading.Thread(
@@ -258,7 +231,40 @@ class TunnelManager(QObject):
             args=(session, proc),
             daemon=True,
         ).start()
-        return session
+
+    def _build_env(self, cmd: CommandEntry, bind_ip: str, bind_port: str) -> Dict[str, str]:
+        """os.environ + env global + env de la commande (valeur vide = suppression)."""
+        env = dict(os.environ)
+        for layer in (self.global_env, cmd.env):
+            for k, v in layer.items():
+                v = resolve_text(v, self.global_vars, bind_ip, bind_port)
+                if v:
+                    env[k] = v
+                else:
+                    env.pop(k, None)
+        return env
+
+    def _spawn(self, cmd: CommandEntry, resolved_cmd: str, args: list,
+               bind_ip: str, bind_port: str):
+        env = self._build_env(cmd, bind_ip, bind_port)
+        cwd = resolve_text(cmd.cwd, self.global_vars, bind_ip, bind_port) or None
+        if cmd.console:
+            if sys.platform == "win32":
+                return subprocess.Popen(args, env=env, cwd=cwd,
+                                        creationflags=subprocess.CREATE_NEW_CONSOLE)
+            if sys.platform == "darwin":
+                return self._launch_console_macos(resolved_cmd, env, cwd)
+            return self._launch_console_linux(resolved_cmd, env, cwd)
+        return subprocess.Popen(
+            args,
+            env=env,
+            cwd=cwd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
 
     def _allocate_port(self) -> int:
         rmin, rmax = self._port_range
@@ -281,24 +287,34 @@ class TunnelManager(QObject):
                     ).format(rmin, rmax)
         )
 
-    def _make_sentinel_script(self, resolved_cmd: str):
+    def _make_sentinel_script(self, resolved_cmd: str, env: Optional[Dict[str, str]] = None,
+                              cwd: Optional[str] = None):
         """Crée un script shell temporaire avec fichier sentinelle pour macOS/Linux."""
         fd, sentinel = tempfile.mkstemp(prefix='proxytunnel_', suffix='.sentinel')
         os.close(fd)
         fd, script_path = tempfile.mkstemp(prefix='proxytunnel_', suffix='.sh')
         os.close(fd)
+        # Le terminal émulé n'hérite pas de l'env/cwd du Popen : on les pose dans le script.
+        setup = ""
+        if env:
+            setup += "".join(f"export {k}={shlex.quote(v)}\n"
+                             for k, v in env.items() if os.environ.get(k) != v)
+            setup += "".join(f"unset {k}\n" for k in os.environ if k not in env)
+        if cwd:
+            setup += f"cd {shlex.quote(cwd)}\n"
         with open(script_path, 'w') as f:
             f.write(
                 f'#!/bin/bash\n'
                 f'cleanup() {{ rm -f "{sentinel}" "{script_path}"; }}\n'
                 f'trap cleanup EXIT\n'
+                f'{setup}'
                 f'{resolved_cmd}\n'
             )
         os.chmod(script_path, 0o700)
         return sentinel, script_path
 
-    def _launch_console_macos(self, resolved_cmd: str) -> SentinelProcess:
-        sentinel, script_path = self._make_sentinel_script(resolved_cmd)
+    def _launch_console_macos(self, resolved_cmd: str, env=None, cwd=None) -> SentinelProcess:
+        sentinel, script_path = self._make_sentinel_script(resolved_cmd, env, cwd)
         applescript = (
             'tell application "Terminal"\n'
             f'  do script "bash {script_path}"\n'
@@ -308,8 +324,8 @@ class TunnelManager(QObject):
         subprocess.Popen(['osascript', '-e', applescript])
         return SentinelProcess(sentinel)
 
-    def _launch_console_linux(self, resolved_cmd: str) -> SentinelProcess:
-        sentinel, script_path = self._make_sentinel_script(resolved_cmd)
+    def _launch_console_linux(self, resolved_cmd: str, env=None, cwd=None) -> SentinelProcess:
+        sentinel, script_path = self._make_sentinel_script(resolved_cmd, env, cwd)
         terminals = [
             ['xterm', '-e', 'bash', script_path],
             ['x-terminal-emulator', '-e', 'bash', script_path],
@@ -329,7 +345,7 @@ class TunnelManager(QObject):
     def _teardown(self, command_name: str):
         with self._lock:
             session = self._sessions.pop(command_name, None)
-        if session:
+        if session and session.forwarder:
             session.forwarder.stop()
             self.log_fn("INFO", f"[{command_name}] tunnel fermé")
 

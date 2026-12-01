@@ -162,6 +162,60 @@ Use Relaunch to open the application.</translation>
         <source>Port local</source>
         <translation>Local port</translation>
     </message>
+    <message>
+        <source>Dossier de travail</source>
+        <translation>Working directory</translation>
+    </message>
+    <message>
+        <source>Dossier du lanceur si vide</source>
+        <translation>Launcher folder if empty</translation>
+    </message>
+    <message>
+        <source>Sélectionner le dossier de travail</source>
+        <translation>Select the working directory</translation>
+    </message>
+    <message>
+        <source>Environnement</source>
+        <translation>Environment</translation>
+    </message>
+    <message>
+        <source>CLE=valeur (une par ligne)
+ex : DISPLAY={localhost}:0.0</source>
+        <translation>KEY=value (one per line)
+e.g.: DISPLAY={localhost}:0.0</translation>
+    </message>
+    <message>
+        <source>Variables d'environnement de l'application, ajoutées à celles du lanceur
+et à l'environnement global. « CLE= » (vide) supprime la variable.
+Variables {bind_ip}, {bind_port} et globales utilisables.</source>
+        <translation>Application environment variables, added to the launcher's
+and to the global environment. "KEY=" (empty) removes the variable.
+{bind_ip}, {bind_port} and global variables can be used.</translation>
+    </message>
+    <message>
+        <source>Ligne d'environnement invalide (attendu CLE=valeur) : {}</source>
+        <translation>Invalid environment line (expected KEY=value): {}</translation>
+    </message>
+    <message>
+        <source>Nouveau…</source>
+        <translation>New…</translation>
+    </message>
+    <message>
+        <source>Créer un nouveau profil proxy SOCKS5</source>
+        <translation>Create a new SOCKS5 proxy profile</translation>
+    </message>
+    <message>
+        <source>Sans proxy : la commande est lancée directement, sans tunnel. {bind_ip} et {bind_port} valent alors l'IP et le port distants.</source>
+        <translation>Without proxy: the command is launched directly, without a tunnel. {bind_ip} and {bind_port} then hold the remote IP and port.</translation>
+    </message>
+    <message>
+        <source>Variables…</source>
+        <translation>Variables…</translation>
+    </message>
+    <message>
+        <source>Gérer les variables globales</source>
+        <translation>Manage global variables</translation>
+    </message>
 </context>
 <context>
     <name>ImportDialog</name>
@@ -423,6 +477,10 @@ Please configure a valid proxy for this command.</translation>
         <source>Aucune donnée trouvée dans le fichier.</source>
         <translation>No data found in the file.</translation>
     </message>
+    <message>
+        <source>  ● En cours  (direct)</source>
+        <translation>  ● Running  (direct)</translation>
+    </message>
 </context>
 <context>
     <name>ProxyManagerDialog</name>
@@ -629,6 +687,24 @@ Delete anyway?</translation>
     <message>
         <source>La plage de ports est très réduite (&lt; 100 ports). Certaines commandes simultanées pourraient échouer.</source>
         <translation>The port range is very small (&lt; 100 ports). Some simultaneous commands may fail.</translation>
+    </message>
+    <message>
+        <source>Environnement global</source>
+        <translation>Global environment</translation>
+    </message>
+    <message>
+        <source>CLE=valeur (une par ligne)
+ex : DISPLAY={localhost}:0.0</source>
+        <translation>KEY=value (one per line)
+e.g.: DISPLAY={localhost}:0.0</translation>
+    </message>
+    <message>
+        <source>Variables d'environnement appliquées à toutes les commandes (l'environnement de la commande a priorité).</source>
+        <translation>Environment variables applied to all commands (the command's environment takes precedence).</translation>
+    </message>
+    <message>
+        <source>Ligne d'environnement invalide (attendu CLE=valeur) : {}</source>
+        <translation>Invalid environment line (expected KEY=value): {}</translation>
     </message>
 </context>
 <context>

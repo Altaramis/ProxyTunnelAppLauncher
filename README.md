@@ -29,6 +29,8 @@ When a command is launched, the app:
 3. Resolves placeholders and **runs the command** (unless "start tunnel only" is enabled)
 4. **Tears down the tunnel** automatically when the process exits
 
+A command can also be launched **without a proxy** ("— No proxy —"): no tunnel is created and the program is run directly, with its own environment variables and working directory if needed.
+
 **RDP example:**
 ```
 Target   : 192.168.0.201 : 3389
@@ -146,8 +148,10 @@ A **theme selector** (System / Light / Dark) is available at the bottom right.
 | **Remote IP** | Target remote host |
 | **Remote port** | Target remote port |
 | **Local port** | Fixed local port (optional) — if unchecked, a random port from the configured range is used |
-| **SOCKS5 proxy** | Proxy profile to use (optional) |
-| **Command** | Template with placeholders (see below) |
+| **SOCKS5 proxy** | Proxy profile to use — **"— No proxy —"** launches the command directly, without a tunnel. The **"New…"** button creates a proxy profile without leaving the dialog |
+| **Command** | Template with placeholders (see below). The **"Variables…"** button edits global variables without leaving the dialog |
+| **Working directory** | Directory the command is started in (optional — launcher's directory if empty) |
+| **Environment** | Environment variables for the application, one `KEY=value` per line (see below) |
 | **Interactive console** | Opens the command in its own console window — useful for SSH, telnet |
 | **Keep tunnel open** | Keeps the tunnel alive regardless of the command's lifetime — the tunnel stays active until "Kill" is clicked |
 | **Start tunnel without launching the command** | On first "Launch", only the tunnel starts — use "Relaunch" to open the application. Implies "Keep tunnel open". |
@@ -161,7 +165,32 @@ A **theme selector** (System / Light / Dark) is available at the bottom right.
 | `{bind_port}` | Automatically allocated local port |
 | `{variable_name}` | Any global variable defined in **Variables** |
 
+Without a proxy, `{bind_ip}` and `{bind_port}` take the **remote IP and port** values, so the same template works with or without a tunnel.
+
 The editor provides **quick-insert buttons** and a **real-time resolved preview**.
+
+#### Launching without a proxy
+
+Select **"— No proxy —"** to run a program without any SOCKS5 connection (local tool, directly reachable host, etc.):
+
+- No tunnel and no local port: the status shows **"Running (direct)"**
+- The remote IP is optional; `{bind_ip}` / `{bind_port}` resolve to the remote IP / port
+- Tunnel-only options (fixed local port, start tunnel without command, do not close on Kill) are disabled
+- **"Keep tunnel open"** still allows several instances to be relaunched
+
+#### Environment variables and working directory
+
+The command is run without a shell, so a `VAR=value command` prefix does not work. Use the **Environment** field instead, one `KEY=value` per line (`#` = comment):
+
+```
+DISPLAY={localhost}:0.0
+XAUTHORITY=C:\Users\me\.Xauthority
+```
+
+- Values and the working directory accept `{bind_ip}`, `{bind_port}` and global variables
+- Merge order (last wins): launcher environment → **global environment** (Settings) → command environment
+- An empty value (`KEY=`) **removes** the inherited variable
+- Typical use: `ssh -Y` with X11 forwarding to a local X server (VcXsrv, Xming…) via `DISPLAY`
 
 #### Keep tunnel open
 
@@ -214,6 +243,7 @@ Default variables:
 | `{rdp_port}` | `3389` |
 
 Variables can be nested (resolved up to 5 passes).
+They can also be edited directly from the command dialog (**"Variables…"** button).
 
 ---
 
@@ -238,6 +268,9 @@ Default: `20000 – 30000`.
 Enables writing logs to a rotating file (`ProxyTunnelAppLauncher.log` by default).  
 Configurable: max size (MB) and rotation count.  
 Default log level: **INFO** (DEBUG messages are not written to the file).
+
+#### Global environment
+Environment variables (`KEY=value`, one per line) applied to **all** commands. A command's own environment takes precedence.
 
 ---
 
@@ -274,7 +307,9 @@ Stores proxy profiles and commands.
       "keep_alive": false,
       "local_port": null,
       "keep_app_on_kill": false,
-      "no_auto_cmd": false
+      "no_auto_cmd": false,
+      "env": {},
+      "cwd": ""
     }
   ]
 }
@@ -294,7 +329,8 @@ Stores preferences and global variables.
     "localhost": "127.0.0.1",
     "ssh_port": "22",
     "rdp_port": "3389"
-  }
+  },
+  "env": {}
 }
 ```
 
@@ -448,6 +484,8 @@ Au lancement d'une commande, l'application :
 3. Résout les placeholders et **exécute la commande** (sauf si "démarrage sans commande" est activé)
 4. **Détruit le tunnel** automatiquement quand le processus se termine
 
+Une commande peut aussi être lancée **sans proxy** (« — Aucun proxy — ») : aucun tunnel n'est créé et le programme est lancé directement, avec ses propres variables d'environnement et son dossier de travail si besoin.
+
 **Exemple RDP :**
 ```
 Cible    : 192.168.0.201 : 3389
@@ -565,8 +603,10 @@ Un sélecteur de **thème** (Système / Clair / Sombre) est disponible en bas à
 | **IP distante** | Hôte cible distant |
 | **Port distant** | Port cible distant |
 | **Port local** | Port local fixe (optionnel) — si décoché, un port aléatoire de la plage configurée est utilisé |
-| **Proxy SOCKS5** | Profil proxy à utiliser (optionnel) |
-| **Commande** | Template avec placeholders (voir ci-dessous) |
+| **Proxy SOCKS5** | Profil proxy à utiliser — **« — Aucun proxy — »** lance la commande directement, sans tunnel. Le bouton **« Nouveau… »** crée un profil proxy sans quitter le dialogue |
+| **Commande** | Template avec placeholders (voir ci-dessous). Le bouton **« Variables… »** modifie les variables globales sans quitter le dialogue |
+| **Dossier de travail** | Dossier dans lequel la commande est lancée (optionnel — dossier du lanceur si vide) |
+| **Environnement** | Variables d'environnement de l'application, une ligne `CLE=valeur` (voir ci-dessous) |
 | **Console interactive** | Ouvre la commande dans sa propre fenêtre console — utile pour SSH, telnet |
 | **Maintenir le tunnel ouvert** | Garde le tunnel actif indépendamment de la durée de vie de la commande — l'arrêt se fait uniquement via "Tuer" |
 | **Démarrer le tunnel sans lancer la commande** | Au premier "Lancer", seul le tunnel démarre — utiliser "Relancer" pour ouvrir l'application. Implique "Maintenir le tunnel ouvert". |
@@ -580,7 +620,32 @@ Un sélecteur de **thème** (Système / Clair / Sombre) est disponible en bas à
 | `{bind_port}` | Port local alloué automatiquement |
 | `{nom_variable}` | Toute variable globale définie dans **Variables** |
 
+Sans proxy, `{bind_ip}` et `{bind_port}` valent l'**IP et le port distants** : le même template fonctionne avec ou sans tunnel.
+
 L'éditeur propose des **boutons d'insertion rapide** et un **aperçu résolu** en temps réel.
+
+#### Lancement sans proxy
+
+Choisir **« — Aucun proxy — »** pour lancer un programme sans connexion SOCKS5 (outil local, hôte joignable directement, etc.) :
+
+- Pas de tunnel ni de port local : le statut affiche **« En cours (direct) »**
+- L'IP distante est facultative ; `{bind_ip}` / `{bind_port}` valent l'IP / le port distants
+- Les options propres au tunnel (port local fixe, démarrage sans commande, ne pas fermer au Tuer) sont désactivées
+- **« Maintenir le tunnel ouvert »** permet toujours de relancer plusieurs instances
+
+#### Variables d'environnement et dossier de travail
+
+La commande est lancée sans shell : un préfixe `VAR=valeur commande` ne fonctionne pas. Utiliser le champ **Environnement**, une ligne `CLE=valeur` (`#` = commentaire) :
+
+```
+DISPLAY={localhost}:0.0
+XAUTHORITY=C:\Users\moi\.Xauthority
+```
+
+- Les valeurs et le dossier de travail acceptent `{bind_ip}`, `{bind_port}` et les variables globales
+- Ordre de fusion (le dernier gagne) : environnement du lanceur → **environnement global** (Paramètres) → environnement de la commande
+- Une valeur vide (`CLE=`) **supprime** la variable héritée
+- Cas typique : `ssh -Y` avec X11 forwarding vers un serveur X local (VcXsrv, Xming…) via `DISPLAY`
 
 #### Maintenir le tunnel ouvert
 
@@ -639,6 +704,7 @@ Variables par défaut :
 | `{rdp_port}` | `3389` |
 
 Les variables peuvent être imbriquées (résolution jusqu'à 5 passes).
+Elles sont aussi modifiables directement depuis le dialogue de commande (bouton **« Variables… »**).
 
 ---
 
@@ -663,6 +729,9 @@ Par défaut : `20000 – 30000`.
 Active l'écriture des logs dans un fichier rotatif (`ProxyTunnelAppLauncher.log` par défaut).
 Configurable : taille max (Mo) et nombre de fichiers de rotation.  
 Niveau par défaut : **INFO** (les messages DEBUG ne sont pas écrits dans le fichier).
+
+#### Environnement global
+Variables d'environnement (`CLE=valeur`, une par ligne) appliquées à **toutes** les commandes. L'environnement propre à une commande est prioritaire.
 
 ---
 
@@ -699,7 +768,9 @@ Stocke les profils proxy et les commandes.
       "keep_alive": false,
       "local_port": null,
       "keep_app_on_kill": false,
-      "no_auto_cmd": false
+      "no_auto_cmd": false,
+      "env": {},
+      "cwd": ""
     }
   ]
 }
@@ -719,7 +790,8 @@ Stocke les préférences et variables globales.
     "localhost": "127.0.0.1",
     "ssh_port": "22",
     "rdp_port": "3389"
-  }
+  },
+  "env": {}
 }
 ```
 

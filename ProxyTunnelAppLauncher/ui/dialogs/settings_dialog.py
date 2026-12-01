@@ -2,10 +2,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 from PyQt6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
-    QGroupBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSpinBox, QVBoxLayout,
+    QGroupBox, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPlainTextEdit, QPushButton,
+    QSpinBox, QVBoxLayout,
 )
 
-from ...models import AppSettings
+from ...models import AppSettings, format_env_text, parse_env_text
 
 
 class SettingsDialog(QDialog):
@@ -75,6 +76,20 @@ class SettingsDialog(QDialog):
 
         layout.addWidget(grp_ports)
 
+        # ── Environnement global ───────────────────────────────────────────
+        grp_env = QGroupBox(self.tr("Environnement global"))
+        form_env = QFormLayout(grp_env)
+        self.env_edit = QPlainTextEdit(format_env_text(settings.env))
+        self.env_edit.setPlaceholderText(self.tr("CLE=valeur (une par ligne)\nex : DISPLAY={localhost}:0.0"))
+        self.env_edit.setFixedHeight(70)
+        form_env.addRow(self.env_edit)
+        env_info = QLabel(self.tr("Variables d'environnement appliquées à toutes les commandes "
+                                  "(l'environnement de la commande a priorité)."))
+        env_info.setStyleSheet("color:gray;font-style:italic;")
+        env_info.setWordWrap(True)
+        form_env.addRow(env_info)
+        layout.addWidget(grp_env)
+
         # ── Langue / Language ──────────────────────────────────────────────
         grp_lang = QGroupBox(self.tr("Langue / Language"))
         form_lang = QFormLayout(grp_lang)
@@ -117,6 +132,11 @@ class SettingsDialog(QDialog):
             self.path_edit.setText(path)
 
     def _on_accept(self):
+        try:
+            env = parse_env_text(self.env_edit.toPlainText())
+        except ValueError as e:
+            QMessageBox.warning(self, self.tr("Erreur"), self.tr("Ligne d'environnement invalide (attendu CLE=valeur) : {}").format(e))
+            return
         pmin = self.port_min_spin.value()
         pmax = self.port_max_spin.value()
         if pmin >= pmax:
@@ -134,6 +154,7 @@ class SettingsDialog(QDialog):
         self._settings.log_file_max_mb       = self.max_mb_spin.value()
         self._settings.log_file_backup_count = self.backup_spin.value()
         self._settings.log_file_level        = "DEBUG" if self.debug_chk.isChecked() else "INFO"
+        self._settings.env                   = env
         self._settings.language              = self.lang_combo.currentData()
         self._port_range = [pmin, pmax]
         self.accept()

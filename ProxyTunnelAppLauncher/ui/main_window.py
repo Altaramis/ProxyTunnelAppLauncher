@@ -302,7 +302,7 @@ class MainWindow(QMainWindow):
             Qt.ItemFlag.ItemIsDragEnabled
         )
         item.setText(COL_NAME, cmd.name)
-        item.setText(COL_TARGET, f"{cmd.target_host}:{cmd.target_port}")
+        item.setText(COL_TARGET, f"{cmd.target_host}:{cmd.target_port}" if cmd.target_host else "—")
 
         proxy_name = cmd.proxy or "—"
         item.setText(COL_PROXY, proxy_name)
@@ -319,10 +319,20 @@ class MainWindow(QMainWindow):
 
     def _resolve_cmd_tooltip(self, cmd: CommandEntry) -> str:
         from ..models import resolve_text
+        if not cmd.proxy:
+            return resolve_text(cmd.command, self.settings.variables,
+                                resolve_text(cmd.target_host, self.settings.variables),
+                                str(cmd.target_port))
         port = self.tunnel_manager.get_local_port(cmd.name)
         if port:
             return resolve_text(cmd.command, self.settings.variables, "127.0.0.1", str(port))
         return resolve_text(cmd.command, self.settings.variables, "127.0.0.1", "?")
+
+    def _running_text(self, name: str) -> str:
+        port = self.tunnel_manager.get_local_port(name)
+        if port is None:
+            return self.tr("  ● En cours  (direct)")
+        return self.tr("  ● En cours  127.0.0.1:{}").format(port)
 
     def _make_status_widget(self, cmd: CommandEntry) -> QWidget:
         w = QWidget()
@@ -331,8 +341,7 @@ class MainWindow(QMainWindow):
         lay.setContentsMargins(4, 0, 4, 0)
         running = self.tunnel_manager.is_running(cmd.name)
         if running:
-            port = self.tunnel_manager.get_local_port(cmd.name)
-            lbl = QLabel(self.tr("  ● En cours  127.0.0.1:{}").format(port))
+            lbl = QLabel(self._running_text(cmd.name))
             lbl.setStyleSheet("color:#27ae60;font-weight:bold;background:transparent;")
         else:
             lbl = QLabel(self.tr("  ○ Arrêté"))
@@ -400,8 +409,7 @@ class MainWindow(QMainWindow):
                 lbl = sw.findChild(QLabel)
                 if lbl:
                     if running:
-                        port = self.tunnel_manager.get_local_port(name)
-                        lbl.setText(self.tr("  ● En cours  127.0.0.1:{}").format(port))
+                        lbl.setText(self._running_text(name))
                         lbl.setStyleSheet("color:#27ae60;font-weight:bold;background:transparent;")
                     else:
                         lbl.setText(self.tr("  ○ Arrêté"))
@@ -472,8 +480,9 @@ class MainWindow(QMainWindow):
     # ── Command actions ───────────────────────────────────────────────────
 
     def _launch_command(self, cmd: CommandEntry):
+        # proxy vide = lancement direct, sans tunnel
         proxy = next((p for p in self.app_config.proxies if p.name == cmd.proxy), None)
-        if not proxy:
+        if cmd.proxy and not proxy:
             QMessageBox.warning(
                 self, self.tr("Proxy manquant"),
                 self.tr("Le profil proxy « {} » est introuvable.\n"
@@ -498,7 +507,9 @@ class MainWindow(QMainWindow):
             global_vars=self.settings.variables,
             existing_names=existing_names,
         )
-        if dlg.exec() == QDialog.DialogCode.Accepted and dlg.result_command:
+        accepted = dlg.exec() == QDialog.DialogCode.Accepted
+        self._apply_command_dialog_extras(dlg)
+        if accepted and dlg.result_command:
             cmd = dlg.result_command
             cmd.order = len(self.app_config.commands)
             self.app_config.commands.append(cmd)
@@ -513,7 +524,9 @@ class MainWindow(QMainWindow):
             global_vars=self.settings.variables,
             existing_names=existing_names,
         )
-        if dlg.exec() == QDialog.DialogCode.Accepted and dlg.result_command:
+        accepted = dlg.exec() == QDialog.DialogCode.Accepted
+        self._apply_command_dialog_extras(dlg)
+        if accepted and dlg.result_command:
             new_cmd = dlg.result_command
             new_cmd.order = cmd.order
             idx = next((i for i, c in enumerate(self.app_config.commands) if c.name == cmd.name), None)
@@ -521,6 +534,18 @@ class MainWindow(QMainWindow):
                 self.app_config.commands[idx] = new_cmd
             if cmd.name != new_cmd.name:
                 self.tunnel_manager.rename_session(cmd.name, new_cmd.name)
+            self._rebuild_tree()
+
+    def _apply_command_dialog_extras(self, dlg: CommandDialog):
+        """Conserve les proxies / variables créés depuis le dialogue de commande,
+        même si la commande elle-même a été annulée."""
+        if dlg.proxies_changed:
+            self.app_config.proxies = list(dlg.proxies)
+            self._rebuild_tree()
+        if dlg.variables_changed:
+            self.settings.variables = dict(dlg.global_vars)
+            self.tunnel_manager.global_vars = self.settings.variables
+            save_settings(self.settings, self.SETTINGS_FILE)
             self._rebuild_tree()
 
     def _duplicate_command(self, cmd: CommandEntry):
@@ -583,6 +608,7 @@ class MainWindow(QMainWindow):
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self.settings.variables = dlg.get_result()
             self.tunnel_manager.global_vars = self.settings.variables
+            self.tunnel_manager.global_env = self.settings.env
             save_settings(self.settings, self.SETTINGS_FILE)
 
     def _open_settings(self):
@@ -591,6 +617,7 @@ class MainWindow(QMainWindow):
             new_range = dlg.get_port_range()
             self.app_config.port_range = new_range
             self.tunnel_manager.set_port_range(*new_range)
+            self.tunnel_manager.global_env = self.settings.env
             self._reconfigure_file_logger()
             save_settings(self.settings, self.SETTINGS_FILE)
 
@@ -724,6 +751,7 @@ class MainWindow(QMainWindow):
         try:
             self.app_config = load_config(self.CONFIG_FILE)
             self.tunnel_manager.global_vars = self.settings.variables
+            self.tunnel_manager.global_env = self.settings.env
             self.tunnel_manager.set_port_range(*self.app_config.port_range)
             self._log(f"Configurations chargées depuis {self.CONFIG_FILE}")
         except Exception as e:
