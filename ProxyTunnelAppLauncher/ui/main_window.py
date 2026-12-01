@@ -3,36 +3,46 @@
 from __future__ import annotations
 
 import copy
+import html
 import logging
 import logging.handlers
 import os
 import queue
 import sys
 import time
-from typing import Optional
+from typing import List, Optional
 
 from PyQt6.QtCore import QTimer, Qt
-from PyQt6.QtGui import QBrush, QColor, QIcon, QPalette
+from PyQt6.QtGui import QIcon, QPalette, QColor
 from PyQt6.QtWidgets import (
-    QApplication, QDialog, QFileDialog, QGroupBox, QHBoxLayout, QHeaderView,
-    QLabel, QMainWindow, QMenu, QMessageBox, QPushButton, QToolButton,
-    QVBoxLayout, QWidget,
+    QApplication, QDialog, QFileDialog, QHBoxLayout, QHeaderView, QInputDialog,
+    QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox, QPushButton,
+    QStackedWidget, QToolButton, QVBoxLayout, QWidget,
 )
 
 from .. import __version__
 from ..config_io import load_config, save_config
-from ..models import AppConfig, AppSettings, CommandEntry, PortRangeExhaustedError
+from ..icon_utils import command_icon, folder_icon
+from ..models import (
+    AppConfig, CommandEntry, GroupEntry, PortRangeExhaustedError, add_group,
+    delete_group, ensure_groups, find_group, group_ancestors, group_depth,
+    group_join, group_name,
+    group_parent, is_in_group, move_command, move_group, normalize_group_path,
+    rename_group, walk_groups,
+)
 from ..settings_io import load_settings, save_settings
 from ..tunnel_manager import TunnelManager
-from .command_tree import (COL_ACTIONS, COL_NAME, COL_PROXY,
-                            COL_STATUS, COL_TARGET, ROLE, CommandTree)
 from .dialogs.command_dialog import CommandDialog
+from .dialogs.icon_picker_dialog import IconPickerDialog
 from .dialogs.import_dialog import ImportDialog
 from .dialogs.proxy_dialog import ProxyManagerDialog
 from .dialogs.settings_dialog import SettingsDialog
 from .dialogs.variables_dialog import VariablesDialog
 from .log_window import LogWindow
 from .tree_delegate import TreeDelegate
+from .views.icon_view import IconView
+from .views.list_view import (COL_ACTIONS, COL_NAME, COL_PROXY, COL_STATUS,
+                              COL_TARGET, CommandListView)
 
 logger = logging.getLogger(__name__)
 
@@ -126,6 +136,8 @@ class MainWindow(QMainWindow):
 
         self._sort_col: int = -1
         self._sort_dir: int = 1
+        self._filter: str = ""
+        self._dirty_views: set = set()
         self._build_ui()
         self._apply_theme(self.settings.theme)
         self._load_default_config()
@@ -147,34 +159,46 @@ class MainWindow(QMainWindow):
         layout.setContentsMargins(8, 4, 8, 4)
         layout.setSpacing(4)
 
-        self.tree = CommandTree()
-        self.tree.setColumnCount(5)
-        self.tree.setHeaderLabels([
+        # ── Filtre ────────────────────────────────────────────────────────
+        top = QHBoxLayout()
+        top.setContentsMargins(0, 2, 0, 0)
+        self.filter_edit = QLineEdit()
+        self.filter_edit.setClearButtonEnabled(True)
+        self.filter_edit.setPlaceholderText(self.tr("Filtrer (nom, cible, proxy, groupe, commande)…"))
+        self.filter_edit.textChanged.connect(self._on_filter_changed)
+        top.addWidget(self.filter_edit, 1)
+        layout.addLayout(top)
+
+        # ── Vue liste ─────────────────────────────────────────────────────
+        self.list_view = CommandListView(self)
+        self.list_view.setColumnCount(5)
+        self.list_view.setHeaderLabels([
             self.tr("Nom"), self.tr("Statut"), self.tr("Cible"),
             self.tr("Proxy"), self.tr("Actions"),
         ])
-        hdr = self.tree.header()
+        hdr = self.list_view.header()
         hdr.setSectionResizeMode(COL_NAME,    QHeaderView.ResizeMode.Interactive)
         hdr.setSectionResizeMode(COL_STATUS,  QHeaderView.ResizeMode.Interactive)
         hdr.setSectionResizeMode(COL_TARGET,  QHeaderView.ResizeMode.Interactive)
         hdr.setSectionResizeMode(COL_PROXY,   QHeaderView.ResizeMode.Interactive)
         hdr.setSectionResizeMode(COL_ACTIONS, QHeaderView.ResizeMode.ResizeToContents)
-        self.tree.setColumnWidth(COL_NAME,   170)
-        self.tree.setColumnWidth(COL_STATUS, 170)
-        self.tree.setColumnWidth(COL_TARGET, 160)
-        self.tree.setColumnWidth(COL_PROXY,  140)
+        self.list_view.setColumnWidth(COL_NAME,   200)
+        self.list_view.setColumnWidth(COL_STATUS, 170)
+        self.list_view.setColumnWidth(COL_TARGET, 160)
+        self.list_view.setColumnWidth(COL_PROXY,  140)
         hdr.setSectionsMovable(False)
         hdr.setSectionsClickable(True)
         hdr.sectionClicked.connect(self._on_header_clicked)
-        self.tree.setIndentation(0)
-        self.tree.setUniformRowHeights(False)
-        self.tree.commands_reordered.connect(self._on_commands_reordered)
-        self.tree.itemDoubleClicked.connect(self._on_item_double_clicked)
-        self.tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-        self.tree.customContextMenuRequested.connect(self._show_context_menu)
-        self._delegate = TreeDelegate(self.tree, self.tree)
-        self.tree.setItemDelegate(self._delegate)
-        layout.addWidget(self.tree)
+        self._delegate = TreeDelegate(self.list_view, self.list_view)
+        self.list_view.setItemDelegate(self._delegate)
+
+        # ── Vue icônes ────────────────────────────────────────────────────
+        self.icon_view = IconView(self)
+
+        self.view_stack = QStackedWidget()
+        self.view_stack.addWidget(self.list_view)
+        self.view_stack.addWidget(self.icon_view)
+        layout.addWidget(self.view_stack, 1)
 
         # ── Bottom bar ────────────────────────────────────────────────────
         bottom = QWidget()
@@ -183,7 +207,8 @@ class MainWindow(QMainWindow):
         bb.setSpacing(6)
 
         for key, slot, style in [
-            ("Ajouter",      self._add_command,       "background:#27ae60;color:white;border-radius:3px;"),
+            ("Ajouter",      lambda: self._add_command(), "background:#27ae60;color:white;border-radius:3px;"),
+            ("Nouveau groupe", lambda: self._new_group(self._active_view().current_group()), ""),
             ("Tout arrêter", self._stop_all,           "background:#c0392b;color:white;border-radius:3px;"),
             ("Exporter",     self._export_config,      ""),
             ("Importer",     self._import_config,      ""),
@@ -197,12 +222,20 @@ class MainWindow(QMainWindow):
                 btn.setStyleSheet(style)
             btn.clicked.connect(slot)
             bb.addWidget(btn)
-            if key in ("Ajouter", "Tout arrêter"):
+            if key in ("Nouveau groupe", "Tout arrêter"):
                 sep = QLabel(" | ")
                 sep.setStyleSheet("color:gray;")
                 bb.addWidget(sep)
 
         bb.addStretch()
+
+        view_btn = QToolButton()
+        view_btn.setText(self.tr("Vue ▾"))
+        view_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        view_menu = QMenu(view_btn)
+        view_menu.aboutToShow.connect(lambda: self._fill_view_menu(view_menu))
+        view_btn.setMenu(view_menu)
+        bb.addWidget(view_btn)
 
         theme_btn = QToolButton()
         theme_btn.setText(self.tr("Thème ▾"))
@@ -235,42 +268,86 @@ class MainWindow(QMainWindow):
             app.setPalette(_light_palette())
         else:
             app.setPalette(app.style().standardPalette())
-        if hasattr(self, "tree"):
-            self._rebuild_tree()
+        if hasattr(self, "list_view"):
+            self._rebuild_views()
 
-    # ── Tree build ────────────────────────────────────────────────────────
+    # ── Vues ──────────────────────────────────────────────────────────────
 
-    def _rebuild_tree(self):
-        self.tree.clear()
-        palette   = QApplication.instance().palette()
-        bg_colors = (
-            palette.color(QPalette.ColorRole.Base),
-            palette.color(QPalette.ColorRole.AlternateBase),
-        )
-        cmds = list(self.app_config.commands)
-        if self._sort_col != -1:
-            cmds = sorted(cmds, key=self._sort_key(self._sort_col),
-                          reverse=(self._sort_dir == -1))
-        for idx, cmd in enumerate(cmds):
-            bg = bg_colors[idx % 2]
-            item = self._make_command_item(cmd, bg)
-            self.tree.addTopLevelItem(item)
-            self.tree.setItemWidget(item, COL_STATUS, self._make_status_widget(cmd))
-            self.tree.setItemWidget(item, COL_ACTIONS, self._make_action_widget(cmd))
+    def _active_view(self):
+        return self.icon_view if self.settings.view_mode == "icons" else self.list_view
+
+    def _rebuild_views(self):
+        """Reconstruit la vue affichée ; l'autre sera reconstruite à son affichage."""
+        active = self._active_view()
+        active.rebuild()
+        self._dirty_views = {self.list_view, self.icon_view} - {active}
+        self._update_status_bar()
+
+    def _apply_view_mode(self):
+        active = self._active_view()
+        self.view_stack.setCurrentWidget(active)
+        if active in self._dirty_views:
+            active.rebuild()
+            self._dirty_views.discard(active)
+
+    def _set_view_mode(self, mode: str):
+        self.settings.view_mode = mode
+        self._apply_view_mode()
+
+    def _set_icon_layout(self, layout: str):
+        self.settings.icon_layout = layout
+        self.settings.view_mode = "icons"
+        self._dirty_views.add(self.icon_view)
+        self._apply_view_mode()
+
+    def _fill_view_menu(self, menu: QMenu):
+        menu.clear()
+        for mode, label in (("list", self.tr("Liste")), ("icons", self.tr("Icônes"))):
+            act = menu.addAction(label)
+            act.setCheckable(True)
+            act.setChecked(self.settings.view_mode == mode)
+            act.triggered.connect(lambda _, m=mode: self._set_view_mode(m))
+        menu.addSeparator()
+        sub = menu.addMenu(self.tr("Groupes en vue icônes"))
+        for lay, label in (("sections", self.tr("Sections repliables")),
+                           ("tabs", self.tr("Onglets")),
+                           ("sidebar", self.tr("Panneau latéral"))):
+            act = sub.addAction(label)
+            act.setCheckable(True)
+            act.setChecked(self.settings.icon_layout == lay)
+            act.triggered.connect(lambda _, l=lay: self._set_icon_layout(l))
+        sub_size = menu.addMenu(self.tr("Taille des icônes"))
+        for size in (32, 48, 64, 96):
+            act = sub_size.addAction(self.tr("{} px").format(size))
+            act.setCheckable(True)
+            act.setChecked(self.settings.icon_size == size)
+            act.triggered.connect(lambda _, s=size: self._set_icon_size(s))
+        menu.addSeparator()
+        menu.addAction(self.tr("Tout déplier")).triggered.connect(lambda: self._set_all_collapsed(False))
+        menu.addAction(self.tr("Tout replier")).triggered.connect(lambda: self._set_all_collapsed(True))
+
+    def _set_icon_size(self, size: int):
+        self.settings.icon_size = size
+        self._dirty_views.add(self.icon_view)
+        self._set_view_mode("icons")
+
+    def _on_filter_changed(self, text: str):
+        self._filter = text.strip().lower()
+        self._rebuild_views()
 
     def _on_header_clicked(self, col: int):
         if col == COL_ACTIONS:
             return
-        hdr = self.tree.header()
+        hdr = self.list_view.header()
         if self._sort_col == col:
             if self._sort_dir == 1:
                 self._sort_dir = -1
             else:
                 self._sort_col = -1
                 hdr.setSortIndicatorShown(False)
-                self.tree.setDragEnabled(True)
-                self.tree.setAcceptDrops(True)
-                self._rebuild_tree()
+                self.list_view.setDragEnabled(True)
+                self.list_view.setAcceptDrops(True)
+                self.list_view.rebuild()
                 return
         else:
             self._sort_col = col
@@ -278,9 +355,9 @@ class MainWindow(QMainWindow):
         hdr.setSortIndicatorShown(True)
         hdr.setSortIndicator(col, Qt.SortOrder.AscendingOrder if self._sort_dir == 1
                              else Qt.SortOrder.DescendingOrder)
-        self.tree.setDragEnabled(False)
-        self.tree.setAcceptDrops(False)
-        self._rebuild_tree()
+        self.list_view.setDragEnabled(False)
+        self.list_view.setAcceptDrops(False)
+        self.list_view.rebuild()
 
     def _sort_key(self, col):
         if col == COL_NAME:
@@ -293,29 +370,67 @@ class MainWindow(QMainWindow):
             return lambda c: c.proxy.lower()
         return lambda c: 0
 
-    def _make_command_item(self, cmd: CommandEntry, bg: QColor):
-        from PyQt6.QtWidgets import QTreeWidgetItem
-        item = QTreeWidgetItem()
-        item.setData(COL_NAME, ROLE, cmd.name)
-        item.setFlags(
-            Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable |
-            Qt.ItemFlag.ItemIsDragEnabled
-        )
-        item.setText(COL_NAME, cmd.name)
-        item.setText(COL_TARGET, f"{cmd.target_host}:{cmd.target_port}" if cmd.target_host else "—")
+    # ── Interface contrôleur des vues (voir ui/views/__init__.py) ────────
 
-        proxy_name = cmd.proxy or "—"
-        item.setText(COL_PROXY, proxy_name)
-        if cmd.proxy and not any(p.name == cmd.proxy for p in self.app_config.proxies):
-            item.setForeground(COL_PROXY, QBrush(QColor("#e74c3c")))
+    def list_sort(self):
+        if self._sort_col == -1:
+            return None
+        return self._sort_key(self._sort_col), self._sort_dir == -1
 
+    def filter_active(self) -> bool:
+        return bool(self._filter)
+
+    def cmd_visible(self, cmd: CommandEntry) -> bool:
+        if not self._filter:
+            return True
+        hay = " ".join((cmd.name, cmd.target_host, str(cmd.target_port),
+                        cmd.proxy, cmd.group, cmd.command)).lower()
+        return all(word in hay for word in self._filter.split())
+
+    def is_running(self, name: str) -> bool:
+        return self.tunnel_manager.is_running(name)
+
+    def proxy_missing(self, cmd: CommandEntry) -> bool:
+        return bool(cmd.proxy) and not any(p.name == cmd.proxy for p in self.app_config.proxies)
+
+    def cmd_icon(self, cmd: CommandEntry) -> QIcon:
+        return command_icon(cmd, self.settings.variables)
+
+    def group_counts(self, path: str):
+        cmds = [c for c in self.app_config.commands if is_in_group(c.group, path)]
+        return sum(1 for c in cmds if self.tunnel_manager.is_running(c.name)), len(cmds)
+
+    def cmd_tooltip(self, cmd: CommandEntry) -> str:
+        e = html.escape
+        running = self.tunnel_manager.is_running(cmd.name)
+        if running:
+            port = self.tunnel_manager.get_local_port(cmd.name)
+            status = (self.tr("En cours (direct)") if port is None
+                      else self.tr("En cours — 127.0.0.1:{}").format(port))
+            status = f"<span style='color:#27ae60'><b>● {e(status)}</b></span>"
+        else:
+            status = f"<span style='color:#7f8c8d'>○ {e(self.tr('Arrêté'))}</span>"
+        if not cmd.proxy:
+            proxy = e(self.tr("aucun (lancement direct)"))
+        elif self.proxy_missing(cmd):
+            proxy = f"<span style='color:#e74c3c'>{e(self.tr('{} (manquant)').format(cmd.proxy))}</span>"
+        else:
+            proxy = e(cmd.proxy)
+        target = f"{cmd.target_host}:{cmd.target_port}" if cmd.target_host else "—"
+        rows = [
+            (self.tr("Statut"), status),
+            (self.tr("Cible"), e(target)),
+            (self.tr("Proxy"), proxy),
+        ]
+        if cmd.group:
+            rows.append((self.tr("Groupe"), e(cmd.group.replace("/", " › "))))
         resolved = self._resolve_cmd_tooltip(cmd)
-        for col in range(self.tree.columnCount()):
-            item.setBackground(col, QBrush(bg))
-            if resolved != cmd.command:
-                item.setToolTip(col, self.tr("Template : {}\nRésolu   : {}").format(
-                    cmd.command, resolved))
-        return item
+        rows.append((self.tr("Commande"), f"<code>{e(resolved)}</code>"))
+        if resolved != cmd.command:
+            rows.append((self.tr("Template"), f"<code>{e(cmd.command)}</code>"))
+        body = "".join(f"<tr><td style='color:gray;padding-right:8px'>{e(k)}</td><td>{v}</td></tr>"
+                       for k, v in rows)
+        return f"<b>{e(cmd.name)}</b><table>{body}</table>"
 
     def _resolve_cmd_tooltip(self, cmd: CommandEntry) -> str:
         from ..models import resolve_text
@@ -334,22 +449,29 @@ class MainWindow(QMainWindow):
             return self.tr("  ● En cours  (direct)")
         return self.tr("  ● En cours  127.0.0.1:{}").format(port)
 
-    def _make_status_widget(self, cmd: CommandEntry) -> QWidget:
+    def make_status_widget(self, cmd: CommandEntry) -> QWidget:
         w = QWidget()
-        from PyQt6.QtWidgets import QHBoxLayout
         lay = QHBoxLayout(w)
         lay.setContentsMargins(4, 0, 4, 0)
-        running = self.tunnel_manager.is_running(cmd.name)
-        if running:
-            lbl = QLabel(self._running_text(cmd.name))
-            lbl.setStyleSheet("color:#27ae60;font-weight:bold;background:transparent;")
-        else:
-            lbl = QLabel(self.tr("  ○ Arrêté"))
-            lbl.setStyleSheet("color:#7f8c8d;background:transparent;")
-        lay.addWidget(lbl)
+        lay.addWidget(QLabel())
+        self._update_status_label(w, cmd)
         return w
 
-    def _make_action_widget(self, cmd: CommandEntry) -> QWidget:
+    def _update_status_label(self, w: Optional[QWidget], cmd: CommandEntry):
+        lbl = w.findChild(QLabel) if w else None
+        if not lbl:
+            return
+        if self.tunnel_manager.is_running(cmd.name):
+            text = self._running_text(cmd.name)
+            style = "color:#27ae60;font-weight:bold;background:transparent;"
+        else:
+            text = self.tr("  ○ Arrêté")
+            style = "color:#7f8c8d;background:transparent;"
+        if lbl.text() != text:
+            lbl.setText(text)
+            lbl.setStyleSheet(style)
+
+    def make_action_widget(self, cmd: CommandEntry) -> QWidget:
         w, lay = _action_widget()
         running = self.tunnel_manager.is_running(cmd.name)
 
@@ -362,7 +484,7 @@ class MainWindow(QMainWindow):
             "QPushButton { background:#2980b9; color:white; border-radius:3px; }"
             "QPushButton:disabled { background:#95a5a6; color:#ecf0f1; border-radius:3px; }"
         )
-        btn_launch.clicked.connect(lambda _, c=cmd: self._launch_command(c))
+        btn_launch.clicked.connect(lambda _, n=cmd.name: self._launch_by_name(n))
 
         btn_kill = QPushButton(self.tr("Tuer"))
         btn_kill.setObjectName("btn_kill")
@@ -375,11 +497,226 @@ class MainWindow(QMainWindow):
 
         btn_edit = QPushButton(self.tr("Modifier"))
         btn_edit.setStyleSheet("background:#5d6d7e;color:white;border-radius:3px;")
-        btn_edit.clicked.connect(lambda _, c=cmd: self._edit_command(c))
+        btn_edit.clicked.connect(lambda _, n=cmd.name: self._edit_by_name(n))
 
         for b in (btn_launch, btn_kill, btn_edit):
             lay.addWidget(b)
         return w
+
+    def update_row_widgets(self, status_w: Optional[QWidget], action_w: Optional[QWidget],
+                           cmd: CommandEntry):
+        self._update_status_label(status_w, cmd)
+        if not action_w:
+            return
+        running = self.tunnel_manager.is_running(cmd.name)
+        bl = action_w.findChild(QPushButton, "btn_launch")
+        bk = action_w.findChild(QPushButton, "btn_kill")
+        if bl:
+            if cmd.keep_alive or cmd.no_auto_cmd:
+                bl.setEnabled(True)
+                bl.setText(self.tr("Relancer") if running else self.tr("Lancer"))
+            else:
+                bl.setEnabled(not running)
+        if bk:
+            bk.setEnabled(running)
+
+    def activate_command(self, name: str):
+        cmd = self._find_cmd(name)
+        if cmd and ((cmd.keep_alive or cmd.no_auto_cmd) or not self.tunnel_manager.is_running(name)):
+            self._launch_command(cmd)
+
+    def set_group_collapsed(self, path: str, collapsed: bool):
+        g = find_group(self.app_config, path)
+        if g is not None and g.collapsed != collapsed:
+            g.collapsed = collapsed
+            self._dirty_views |= {self.list_view, self.icon_view} - {self._active_view()}
+
+    def move_command(self, name: str, group: str, index: int = -1):
+        if move_command(self.app_config, name, group, index):
+            self._rebuild_views()
+
+    def move_group(self, path: str, new_parent: str, index: int = -1):
+        new_parent = normalize_group_path(new_parent)
+        if new_parent == path or new_parent.startswith(path + "/"):
+            return
+        if move_group(self.app_config, path, new_parent, index) is None:
+            QMessageBox.information(
+                self, self.tr("Déplacer le groupe"),
+                self.tr("Un groupe « {} » existe déjà à cet endroit.").format(group_name(path)))
+            return
+        self._rebuild_views()
+
+    # ── Menus contextuels ─────────────────────────────────────────────────
+
+    def show_command_menu(self, name: str, global_pos):
+        cmd = self._find_cmd(name)
+        if not cmd:
+            return
+        running = self.tunnel_manager.is_running(name)
+        relaunch_mode = cmd.keep_alive or cmd.no_auto_cmd
+        menu = QMenu(self)
+
+        act_launch = menu.addAction(self.tr("Relancer") if (relaunch_mode and running)
+                                    else self.tr("Lancer"))
+        act_launch.setEnabled(relaunch_mode or not running)
+        act_launch.triggered.connect(lambda: self._launch_command(cmd))
+        act_kill = menu.addAction(self.tr("Tuer"))
+        act_kill.setEnabled(running)
+        act_kill.triggered.connect(lambda: self.tunnel_manager.kill(name))
+        menu.addSeparator()
+        menu.addAction(self.tr("Modifier…")).triggered.connect(lambda: self._edit_command(cmd))
+        menu.addAction(self.tr("Dupliquer")).triggered.connect(lambda: self._duplicate_command(cmd))
+        menu.addAction(self.tr("Changer l'icône…")).triggered.connect(lambda: self._change_icon(cmd))
+        if cmd.icon:
+            menu.addAction(self.tr("Icône automatique")).triggered.connect(
+                lambda: self._set_icon(cmd, ""))
+        self._add_move_menu(menu, cmd)
+        menu.addSeparator()
+        menu.addAction(self.tr("Supprimer")).triggered.connect(lambda: self._delete_command(cmd))
+        menu.exec(global_pos)
+
+    def _add_move_menu(self, menu: QMenu, cmd: CommandEntry):
+        sub = menu.addMenu(folder_icon(), self.tr("Déplacer vers"))
+        act = sub.addAction(self.tr("(Racine)"))
+        act.setCheckable(True)
+        act.setChecked(cmd.group == "")
+        act.triggered.connect(lambda: self.move_command(cmd.name, "", -1))
+        groups = walk_groups(self.app_config)
+        if groups:
+            sub.addSeparator()
+        for g in groups:
+            act = sub.addAction("    " * (group_depth(g.path) - 1) + group_name(g.path))
+            act.setCheckable(True)
+            act.setChecked(cmd.group == g.path)
+            act.setToolTip(g.path)
+            act.triggered.connect(lambda _, p=g.path: self.move_command(cmd.name, p, -1))
+        sub.addSeparator()
+        sub.addAction(self.tr("Nouveau groupe…")).triggered.connect(
+            lambda: self._new_group("", move_cmd=cmd.name))
+
+    def show_group_menu(self, path: str, global_pos):
+        if not path:
+            self.show_empty_menu("", global_pos)
+            return
+        running, total = self.group_counts(path)
+        menu = QMenu(self)
+        act = menu.addAction(self.tr("Lancer tout le groupe"))
+        act.setEnabled(total > running)
+        act.triggered.connect(lambda: self._launch_group(path))
+        act = menu.addAction(self.tr("Tuer tout le groupe"))
+        act.setEnabled(running > 0)
+        act.triggered.connect(lambda: self._kill_group(path))
+        menu.addSeparator()
+        menu.addAction(self.tr("Nouvelle application ici…")).triggered.connect(
+            lambda: self._add_command(path))
+        menu.addAction(self.tr("Nouveau sous-groupe…")).triggered.connect(
+            lambda: self._new_group(path))
+        menu.addAction(self.tr("Renommer le groupe…")).triggered.connect(
+            lambda: self._rename_group(path))
+        menu.addAction(self.tr("Supprimer le groupe")).triggered.connect(
+            lambda: self._delete_group(path))
+        menu.addSeparator()
+        menu.addAction(self.tr("Tout déplier")).triggered.connect(lambda: self._set_all_collapsed(False))
+        menu.addAction(self.tr("Tout replier")).triggered.connect(lambda: self._set_all_collapsed(True))
+        menu.exec(global_pos)
+
+    def show_empty_menu(self, group: str, global_pos):
+        menu = QMenu(self)
+        if group:
+            menu.addAction(self.tr("Nouvelle application ici…")).triggered.connect(
+                lambda: self._add_command(group))
+            menu.addAction(self.tr("Nouveau sous-groupe…")).triggered.connect(
+                lambda: self._new_group(group))
+            menu.addSeparator()
+            menu.addAction(self.tr("Options du groupe « {} »").format(group_name(group))).setEnabled(False)
+            act = menu.addAction(self.tr("Lancer tout le groupe"))
+            act.triggered.connect(lambda: self._launch_group(group))
+            act = menu.addAction(self.tr("Tuer tout le groupe"))
+            act.triggered.connect(lambda: self._kill_group(group))
+        else:
+            menu.addAction(self.tr("Nouvelle application…")).triggered.connect(
+                lambda: self._add_command(""))
+            menu.addAction(self.tr("Nouveau groupe…")).triggered.connect(
+                lambda: self._new_group(""))
+        menu.addSeparator()
+        menu.addAction(self.tr("Tout déplier")).triggered.connect(lambda: self._set_all_collapsed(False))
+        menu.addAction(self.tr("Tout replier")).triggered.connect(lambda: self._set_all_collapsed(True))
+        menu.exec(global_pos)
+
+    # ── Groupes ───────────────────────────────────────────────────────────
+
+    def _new_group(self, parent: str, move_cmd: Optional[str] = None) -> Optional[str]:
+        where = parent.replace("/", " › ") if parent else self.tr("(Racine)")
+        name, ok = QInputDialog.getText(
+            self, self.tr("Nouveau groupe"),
+            self.tr("Nom du groupe dans {}\n(« / » pour créer des sous-groupes) :").format(where))
+        path = group_join(parent, name) if ok else ""
+        if not path:
+            return None
+        if find_group(self.app_config, path) and not move_cmd:
+            QMessageBox.information(self, self.tr("Nouveau groupe"),
+                                    self.tr("Le groupe « {} » existe déjà.").format(path))
+            return None
+        add_group(self.app_config, path)
+        if move_cmd:
+            move_command(self.app_config, move_cmd, path, -1)
+        self._rebuild_views()
+        return path
+
+    def _rename_group(self, path: str):
+        name, ok = QInputDialog.getText(self, self.tr("Renommer le groupe"),
+                                        self.tr("Nouveau nom :"), text=group_name(path))
+        name = name.strip() if ok else ""
+        if not name or name == group_name(path):
+            return
+        if "/" in name:
+            QMessageBox.warning(self, self.tr("Erreur"),
+                                self.tr("Le nom d'un groupe ne peut pas contenir « / »."))
+            return
+        new_path = group_join(group_parent(path), name)
+        if find_group(self.app_config, new_path):
+            if QMessageBox.question(
+                self, self.tr("Renommer le groupe"),
+                self.tr("Le groupe « {} » existe déjà. Fusionner les deux groupes ?").format(new_path),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            ) != QMessageBox.StandardButton.Yes:
+                return
+        rename_group(self.app_config, path, new_path)
+        self._rebuild_views()
+
+    def _delete_group(self, path: str):
+        parent = group_parent(path)
+        where = parent.replace("/", " › ") if parent else self.tr("(Racine)")
+        if QMessageBox.question(
+            self, self.tr("Confirmer"),
+            self.tr("Supprimer le groupe « {} » ?\n"
+                    "Ses applications et sous-groupes seront déplacés dans {}.").format(
+                group_name(path), where),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+        ) == QMessageBox.StandardButton.Yes:
+            delete_group(self.app_config, path)
+            self._rebuild_views()
+
+    def _launch_group(self, path: str):
+        errors: List[str] = []
+        for cmd in list(self.app_config.commands):
+            if is_in_group(cmd.group, path) and not self.tunnel_manager.is_running(cmd.name):
+                self._launch_command(cmd, errors)
+        if errors:
+            QMessageBox.warning(self, self.tr("Lancer tout le groupe"), "\n".join(errors))
+
+    def _kill_group(self, path: str):
+        for cmd in self.app_config.commands:
+            if is_in_group(cmd.group, path) and self.tunnel_manager.is_running(cmd.name):
+                self.tunnel_manager.kill(cmd.name)
+
+    def _set_all_collapsed(self, collapsed: bool):
+        for g in self.app_config.groups:
+            g.collapsed = collapsed
+        self._rebuild_views()
+
+    def _group_paths(self) -> List[str]:
+        return [g.path for g in walk_groups(self.app_config)]
 
     # ── Status refresh ────────────────────────────────────────────────────
 
@@ -394,118 +731,64 @@ class MainWindow(QMainWindow):
 
     def _refresh_status(self):
         self._update_status_bar()
-        for i in range(self.tree.topLevelItemCount()):
-            item = self.tree.topLevelItem(i)
-            name = item.data(COL_NAME, ROLE)
-            if not isinstance(name, str):
-                continue
-            cmd = next((c for c in self.app_config.commands if c.name == name), None)
-            if not cmd:
-                continue
-            running = self.tunnel_manager.is_running(name)
-            # Update status widget label
-            sw = self.tree.itemWidget(item, COL_STATUS)
-            if sw:
-                lbl = sw.findChild(QLabel)
-                if lbl:
-                    if running:
-                        lbl.setText(self._running_text(name))
-                        lbl.setStyleSheet("color:#27ae60;font-weight:bold;background:transparent;")
-                    else:
-                        lbl.setText(self.tr("  ○ Arrêté"))
-                        lbl.setStyleSheet("color:#7f8c8d;background:transparent;")
-            # Update action buttons
-            aw = self.tree.itemWidget(item, COL_ACTIONS)
-            if aw:
-                bl = aw.findChild(QPushButton, "btn_launch")
-                bk = aw.findChild(QPushButton, "btn_kill")
-                if bl:
-                    relaunch_mode = cmd.keep_alive or cmd.no_auto_cmd
-                    if relaunch_mode:
-                        bl.setEnabled(True)
-                        bl.setText(self.tr("Relancer") if running else self.tr("Lancer"))
-                    else:
-                        bl.setEnabled(not running)
-                if bk:
-                    bk.setEnabled(running)
+        self._active_view().refresh_status()
 
     def _on_session_ended(self, command_name: str):
         self._refresh_status()
 
-    def _on_item_double_clicked(self, item, column):
-        name = item.data(COL_NAME, ROLE)
-        if not isinstance(name, str):
-            return
-        cmd = next((c for c in self.app_config.commands if c.name == name), None)
-        if cmd and ((cmd.keep_alive or cmd.no_auto_cmd) or not self.tunnel_manager.is_running(name)):
-            self._launch_command(cmd)
-
-    def _show_context_menu(self, pos):
-        item = self.tree.itemAt(pos)
-        if not item:
-            return
-        name = item.data(COL_NAME, ROLE)
-        if not isinstance(name, str):
-            return
-        cmd = next((c for c in self.app_config.commands if c.name == name), None)
-        if not cmd:
-            return
-
-        running = self.tunnel_manager.is_running(name)
-        menu = QMenu(self)
-
-        act_launch_label = self.tr("Relancer") if (cmd.keep_alive and running) else self.tr("Lancer")
-        act_launch = menu.addAction(act_launch_label)
-        act_launch.setEnabled(cmd.keep_alive or not running)
-        act_kill = menu.addAction(self.tr("Tuer"))
-        act_kill.setEnabled(running)
-        menu.addSeparator()
-        act_edit = menu.addAction(self.tr("Modifier…"))
-        act_dup  = menu.addAction(self.tr("Dupliquer"))
-        menu.addSeparator()
-        act_del  = menu.addAction(self.tr("Supprimer"))
-
-        chosen = menu.exec(self.tree.viewport().mapToGlobal(pos))
-        if chosen == act_launch:
-            self._launch_command(cmd)
-        elif chosen == act_kill:
-            self.tunnel_manager.kill(name)
-        elif chosen == act_edit:
-            self._edit_command(cmd)
-        elif chosen == act_dup:
-            self._duplicate_command(cmd)
-        elif chosen == act_del:
-            self._delete_command(cmd)
-
     # ── Command actions ───────────────────────────────────────────────────
 
-    def _launch_command(self, cmd: CommandEntry):
+    def _find_cmd(self, name: str) -> Optional[CommandEntry]:
+        return next((c for c in self.app_config.commands if c.name == name), None)
+
+    def _launch_by_name(self, name: str):
+        cmd = self._find_cmd(name)
+        if cmd:
+            self._launch_command(cmd)
+
+    def _edit_by_name(self, name: str):
+        cmd = self._find_cmd(name)
+        if cmd:
+            self._edit_command(cmd)
+
+    def _launch_command(self, cmd: CommandEntry, errors: Optional[List[str]] = None):
+        """Lance la commande. Si `errors` est fourni, les erreurs y sont ajoutées
+        au lieu d'être affichées (lancement de groupe)."""
+        def fail(title: str, msg: str, critical: bool = True):
+            if errors is not None:
+                errors.append(f"{cmd.name} : {msg}")
+            elif critical:
+                QMessageBox.critical(self, title, msg)
+            else:
+                QMessageBox.warning(self, title, msg)
+
         # proxy vide = lancement direct, sans tunnel
         proxy = next((p for p in self.app_config.proxies if p.name == cmd.proxy), None)
         if cmd.proxy and not proxy:
-            QMessageBox.warning(
-                self, self.tr("Proxy manquant"),
-                self.tr("Le profil proxy « {} » est introuvable.\n"
-                        "Veuillez configurer un proxy valide pour cette commande."
-                        ).format(cmd.proxy or self.tr("(aucun)"))
-            )
+            fail(self.tr("Proxy manquant"),
+                 self.tr("Le profil proxy « {} » est introuvable.\n"
+                         "Veuillez configurer un proxy valide pour cette commande."
+                         ).format(cmd.proxy or self.tr("(aucun)")), critical=False)
             return
         try:
             self.tunnel_manager.launch(cmd, proxy)
         except PortRangeExhaustedError as e:
-            QMessageBox.critical(self, self.tr("Plage de ports épuisée"), str(e))
+            fail(self.tr("Plage de ports épuisée"), str(e))
         except OSError as e:
-            QMessageBox.critical(self, self.tr("Erreur tunnel"), str(e))
+            fail(self.tr("Erreur tunnel"), str(e))
         except RuntimeError as e:
-            QMessageBox.critical(self, self.tr("Erreur"), str(e))
+            fail(self.tr("Erreur"), str(e))
+        self._refresh_status()
 
-    def _add_command(self):
+    def _add_command(self, group: Optional[str] = None):
         existing_names = [c.name for c in self.app_config.commands]
         dlg = CommandDialog(
             self,
             proxies=self.app_config.proxies,
             global_vars=self.settings.variables,
             existing_names=existing_names,
+            groups=self._group_paths(),
+            default_group=group if group is not None else self._active_view().current_group(),
         )
         accepted = dlg.exec() == QDialog.DialogCode.Accepted
         self._apply_command_dialog_extras(dlg)
@@ -513,7 +796,8 @@ class MainWindow(QMainWindow):
             cmd = dlg.result_command
             cmd.order = len(self.app_config.commands)
             self.app_config.commands.append(cmd)
-            self._rebuild_tree()
+            ensure_groups(self.app_config)
+            self._rebuild_views()
 
     def _edit_command(self, cmd: CommandEntry):
         existing_names = [c.name for c in self.app_config.commands if c.name != cmd.name]
@@ -523,6 +807,7 @@ class MainWindow(QMainWindow):
             proxies=self.app_config.proxies,
             global_vars=self.settings.variables,
             existing_names=existing_names,
+            groups=self._group_paths(),
         )
         accepted = dlg.exec() == QDialog.DialogCode.Accepted
         self._apply_command_dialog_extras(dlg)
@@ -534,19 +819,29 @@ class MainWindow(QMainWindow):
                 self.app_config.commands[idx] = new_cmd
             if cmd.name != new_cmd.name:
                 self.tunnel_manager.rename_session(cmd.name, new_cmd.name)
-            self._rebuild_tree()
+            ensure_groups(self.app_config)
+            self._rebuild_views()
 
     def _apply_command_dialog_extras(self, dlg: CommandDialog):
         """Conserve les proxies / variables créés depuis le dialogue de commande,
         même si la commande elle-même a été annulée."""
         if dlg.proxies_changed:
             self.app_config.proxies = list(dlg.proxies)
-            self._rebuild_tree()
+            self._rebuild_views()
         if dlg.variables_changed:
             self.settings.variables = dict(dlg.global_vars)
             self.tunnel_manager.global_vars = self.settings.variables
             save_settings(self.settings, self.SETTINGS_FILE)
-            self._rebuild_tree()
+            self._rebuild_views()
+
+    def _change_icon(self, cmd: CommandEntry):
+        dlg = IconPickerDialog(self, cmd.icon, cmd.command, self.settings.variables, cmd.console)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self._set_icon(cmd, dlg.result_b64)
+
+    def _set_icon(self, cmd: CommandEntry, b64: str):
+        cmd.icon = b64
+        self._rebuild_views()
 
     def _duplicate_command(self, cmd: CommandEntry):
         new_cmd = copy.deepcopy(cmd)
@@ -558,9 +853,11 @@ class MainWindow(QMainWindow):
             new_name = self.tr("{} (copie {})").format(base, i)
             i += 1
         new_cmd.name = new_name
-        new_cmd.order = len(self.app_config.commands)
-        self.app_config.commands.append(new_cmd)
-        self._rebuild_tree()
+        idx = self.app_config.commands.index(cmd) if cmd in self.app_config.commands \
+            else len(self.app_config.commands) - 1
+        self.app_config.commands.insert(idx + 1, new_cmd)
+        _renumber(self.app_config.commands)
+        self._rebuild_views()
 
     def _delete_command(self, cmd: CommandEntry):
         if self.tunnel_manager.is_running(cmd.name):
@@ -572,17 +869,11 @@ class MainWindow(QMainWindow):
         ) == QMessageBox.StandardButton.Yes:
             self.app_config.commands = [c for c in self.app_config.commands if c.name != cmd.name]
             _renumber(self.app_config.commands)
-            self._rebuild_tree()
+            self._rebuild_views()
 
     def _stop_all(self):
         self.tunnel_manager.stop_all()
-        self._rebuild_tree()
-
-    def _on_commands_reordered(self, new_order: list):
-        cmd_map = {c.name: c for c in self.app_config.commands}
-        self.app_config.commands = [cmd_map[n] for n in new_order if n in cmd_map]
-        _renumber(self.app_config.commands)
-        self._rebuild_tree()
+        self._rebuild_views()
 
     # ── Proxy manager ─────────────────────────────────────────────────────
 
@@ -599,7 +890,7 @@ class MainWindow(QMainWindow):
             for cmd in self.app_config.commands:
                 if cmd.proxy in renames:
                     cmd.proxy = renames[cmd.proxy]
-        self._rebuild_tree()
+        self._rebuild_views()
 
     # ── Settings & variables ──────────────────────────────────────────────
 
@@ -620,6 +911,9 @@ class MainWindow(QMainWindow):
             self.tunnel_manager.global_env = self.settings.env
             self._reconfigure_file_logger()
             save_settings(self.settings, self.SETTINGS_FILE)
+            # disposition / taille des icônes potentiellement modifiées
+            self._dirty_views.add(self.icon_view)
+            self._apply_view_mode()
 
     def _reconfigure_file_logger(self):
         for h in list(self._file_logger.handlers):
@@ -714,7 +1008,14 @@ class MainWindow(QMainWindow):
                     self.app_config.commands.append(cmd)
                 overwritten += 1
 
-        self._rebuild_tree()
+        # Groupes des commandes importées : reprendre ordre et état replié du fichier
+        used = {a for cmd, action in cmd_results if action in ("add", "overwrite")
+                for a in group_ancestors(cmd.group)}
+        for g in import_cfg.groups:
+            if g.path in used and find_group(self.app_config, g.path) is None:
+                self.app_config.groups.append(GroupEntry(g.path, g.order, g.collapsed))
+        ensure_groups(self.app_config)
+        self._rebuild_views()
         self._log(f"Import terminé — {added} ajouté(s), {overwritten} écrasé(s)")
 
     # ── Logging ───────────────────────────────────────────────────────────
@@ -756,7 +1057,8 @@ class MainWindow(QMainWindow):
             self._log(f"Configurations chargées depuis {self.CONFIG_FILE}")
         except Exception as e:
             self._log(f"Erreur chargement config: {e}", level="ERROR")
-        self._rebuild_tree()
+        self.view_stack.setCurrentWidget(self._active_view())
+        self._rebuild_views()
 
     def closeEvent(self, event):
         self.tunnel_manager.stop_all()

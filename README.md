@@ -121,13 +121,45 @@ All columns except **Actions** are **resizable** by dragging their border. Colum
 **Click a column header** to sort: ascending → descending → user order (drag-and-drop). Drag-and-drop reordering is disabled while a sort is active.
 
 **Double-click** a stopped command to launch it directly.  
-**Right-click** for: Launch, Kill, Edit, Duplicate, Delete.
+**Right-click** for: Launch, Kill, Edit, Duplicate, Change icon, Move to (group), Delete.
+
+The **filter** field above the list narrows the display (name, target, proxy, group, command) in both views.
+
+#### Groups
+
+Applications can be organised into **groups and subgroups** (e.g. `Customers/ACME/Prod`):
+
+- **New group** button, or right-click → *New group…* / *New subgroup…* (type `A/B` to create several levels at once)
+- Assign a group in the command dialog (**Group** field, editable: typing a new name creates it) or via right-click → **Move to**
+- **Drag and drop** an application onto a group (list or icon view) to move it; groups can also be dragged into another group or reordered
+- Each group shows the number of **running / total** applications (subgroups included)
+- Right-click a group: **Launch whole group**, **Kill whole group**, New application here, New subgroup, **Rename**, **Delete** (its applications and subgroups move up to the parent group), Expand / Collapse all
+- The expanded / collapsed state is saved
+
+#### Icons
+
+Each application shows an **icon**:
+
+- **Automatic** (default): icon of the executable named in the command (`mstsc.exe`, `firefox.exe`…), or a generic icon
+- **Custom**: right-click → **Change icon…** or the **Icon** field of the command dialog. Icons can be read from **`.exe`, `.dll`, `.icl`** files (every icon they contain — shortcuts to `shell32.dll`, `imageres.dll`… on Windows), **`.ico`** files (largest size kept) and images (**png, svg, jpg, bmp, gif**)
+- The chosen icon is stored **inside `configs.json`** (PNG, base64, max 128 px): it travels with Export / Import and does not depend on the source file
+
+#### Icon view
+
+**View ▾** (bottom right) switches between the **List** and an **Icons** "desktop" view:
+
+- One tile per application: icon + name; the **tooltip** shows status, local port, target, proxy, group and resolved command
+- **Running**: green border, background and badge — **missing proxy**: red border — selection: highlight colour
+- **Double-click** = launch / relaunch, **right-click** = same menu as the list, drag and drop to change group
+- Three **group layouts** (View ▾ menu or Settings): **collapsible sections**, **tabs** (one per top-level group; hovering a tab while dragging opens it) or **side panel** (group tree + grid, with an *Include subgroups* option)
+- Icon size: 32, 48, 64 or 96 px
 
 #### Button bar
 
 | Button | Function |
 |--------|----------|
-| **Add** | Create a new command |
+| **Add** | Create a new command (in the selected group) |
+| **New group** | Create a group (in the selected group) |
 | **Stop all** | Stop all active tunnels |
 | **Export** | Save configuration to a JSON file |
 | **Import** | Load configuration with conflict handling |
@@ -136,7 +168,7 @@ All columns except **Actions** are **resizable** by dragging their border. Colum
 | **Settings** | Configure port range and log file |
 | **Log** | Open the log window |
 
-A **theme selector** (System / Light / Dark) is available at the bottom right.
+**View ▾** (List / Icons, group layout, icon size, expand / collapse all) and a **theme selector** (System / Light / Dark) are available at the bottom right.
 
 ---
 
@@ -145,6 +177,8 @@ A **theme selector** (System / Light / Dark) is available at the bottom right.
 | Field | Description |
 |-------|-------------|
 | **Name** | Unique label shown in the table |
+| **Group** | Group of the application (optional, `A/B` for a subgroup — created if missing) |
+| **Icon** | Custom icon ("Choose…") or automatic icon |
 | **Remote IP** | Target remote host |
 | **Remote port** | Target remote port |
 | **Local port** | Fixed local port (optional) — if unchecked, a random port from the configured range is used |
@@ -249,7 +283,7 @@ They can also be edited directly from the command dialog (**"Variables…"** but
 
 ### Import / Export
 
-Export saves all proxies and commands to a JSON file.
+Export saves all proxies, groups and commands (icons included) to a JSON file.
 
 Import automatically detects conflicts:
 - **New** → will be added
@@ -259,6 +293,9 @@ Import automatically detects conflicts:
 ---
 
 ### Settings
+
+#### Display
+View (List / Icons), group layout in icon view (sections / tabs / side panel) and icon size.
 
 #### Local port range
 Range within which local ports are **randomly** allocated to each tunnel.  
@@ -295,6 +332,10 @@ Stores proxy profiles and commands.
       "password": null
     }
   ],
+  "groups": [
+    { "path": "Servers", "order": 0, "collapsed": false },
+    { "path": "Servers/Windows", "order": 0, "collapsed": false }
+  ],
   "commands": [
     {
       "name": "RDP Server",
@@ -309,7 +350,9 @@ Stores proxy profiles and commands.
       "keep_app_on_kill": false,
       "no_auto_cmd": false,
       "env": {},
-      "cwd": ""
+      "cwd": "",
+      "group": "Servers/Windows",
+      "icon": ""
     }
   ]
 }
@@ -320,6 +363,10 @@ Stores preferences and global variables.
 
 ```json
 {
+  "view_mode": "list",
+  "icon_layout": "sections",
+  "icon_size": 48,
+  "sidebar_include_sub": true,
   "theme": "Système",
   "log_file_enabled": false,
   "log_file_path": "ProxyTunnelAppLauncher.log",
@@ -409,13 +456,17 @@ ProxyTunnelAppLauncher/
     tunnel_manager.py        # TunnelManager — tunnel and process lifecycle
     config_io.py             # Read / write configs.json
     settings_io.py           # Read / write settings.json
+    icon_utils.py            # Icon extraction and base64 encoding
     ui/
-        main_window.py       # Main window
-        command_tree.py      # Command table widget
+        main_window.py       # Main window (views controller, menus, groups)
         tree_delegate.py     # Table visual renderer
         log_window.py        # Log window
+        views/
+            list_view.py     # List view (tree with groups)
+            icon_view.py     # Icon view (tiles, sections / tabs / side panel)
         dialogs/
             command_dialog.py    # Create / edit a command
+            icon_picker_dialog.py # Icon picker (exe / dll / ico / images)
             proxy_dialog.py      # Manage proxy profiles
             variables_dialog.py  # Manage global variables
             settings_dialog.py   # Settings (ports, logs, theme)
@@ -576,13 +627,45 @@ Toutes les colonnes sauf **Actions** sont **redimensionnables** par glisser-dép
 **Cliquer sur un en-tête de colonne** pour trier : ascendant → descendant → ordre utilisateur (drag-and-drop). Le réordonnancement par glisser-déposer est désactivé pendant un tri actif.
 
 **Double-clic** sur une commande arrêtée pour la lancer directement.  
-**Clic droit** pour accéder à : Lancer, Tuer, Modifier, Dupliquer, Supprimer.
+**Clic droit** pour accéder à : Lancer, Tuer, Modifier, Dupliquer, Changer l'icône, Déplacer vers (groupe), Supprimer.
+
+Le champ **Filtrer** au-dessus de la liste restreint l'affichage (nom, cible, proxy, groupe, commande) dans les deux vues.
+
+#### Groupes
+
+Les applications peuvent être rangées dans des **groupes et sous-groupes** (ex : `Clients/ACME/Prod`) :
+
+- Bouton **Nouveau groupe**, ou clic droit → *Nouveau groupe…* / *Nouveau sous-groupe…* (saisir `A/B` crée plusieurs niveaux d'un coup)
+- Groupe choisi dans le dialogue de commande (champ **Groupe**, éditable : un nouveau nom crée le groupe) ou par clic droit → **Déplacer vers**
+- **Glisser-déposer** une application sur un groupe (vue liste ou icônes) pour la déplacer ; les groupes peuvent aussi être glissés dans un autre groupe ou réordonnés
+- Chaque groupe affiche le nombre d'applications **actives / total** (sous-groupes inclus)
+- Clic droit sur un groupe : **Lancer tout le groupe**, **Tuer tout le groupe**, Nouvelle application ici, Nouveau sous-groupe, **Renommer**, **Supprimer** (ses applications et sous-groupes remontent dans le groupe parent), Tout déplier / replier
+- L'état déplié / replié est conservé
+
+#### Icônes
+
+Chaque application affiche une **icône** :
+
+- **Automatique** (par défaut) : icône de l'exécutable de la commande (`mstsc.exe`, `firefox.exe`…), sinon icône générique
+- **Personnalisée** : clic droit → **Changer l'icône…** ou champ **Icône** du dialogue de commande. Les icônes peuvent être lues dans les fichiers **`.exe`, `.dll`, `.icl`** (toutes les icônes qu'ils contiennent — raccourcis vers `shell32.dll`, `imageres.dll`… sous Windows), les **`.ico`** (plus grande taille retenue) et les images (**png, svg, jpg, bmp, gif**)
+- L'icône choisie est enregistrée **dans `configs.json`** (PNG en base64, 128 px max) : elle suit l'Export / Import et ne dépend plus du fichier source
+
+#### Vue icônes
+
+**Vue ▾** (en bas à droite) bascule entre la **Liste** et une vue **Icônes** façon bureau :
+
+- Une tuile par application : icône + nom ; l'**infobulle** affiche statut, port local, cible, proxy, groupe et commande résolue
+- **En cours** : liseré, fond et pastille verts — **proxy manquant** : liseré rouge — sélection : couleur de surbrillance
+- **Double-clic** = lancer / relancer, **clic droit** = même menu que la liste, glisser-déposer pour changer de groupe
+- Trois **dispositions des groupes** (menu Vue ▾ ou Paramètres) : **sections repliables**, **onglets** (un par groupe de 1er niveau ; survoler un onglet pendant un glisser l'ouvre) ou **panneau latéral** (arbre des groupes + grille, option *Inclure les sous-groupes*)
+- Taille des icônes : 32, 48, 64 ou 96 px
 
 #### Barre de boutons
 
 | Bouton | Fonction |
 |--------|----------|
-| **Ajouter** | Créer une nouvelle commande |
+| **Ajouter** | Créer une nouvelle commande (dans le groupe sélectionné) |
+| **Nouveau groupe** | Créer un groupe (dans le groupe sélectionné) |
 | **Tout arrêter** | Arrêter tous les tunnels actifs |
 | **Exporter** | Sauvegarder la configuration dans un fichier JSON |
 | **Importer** | Charger une configuration avec gestion des conflits |
@@ -591,7 +674,7 @@ Toutes les colonnes sauf **Actions** sont **redimensionnables** par glisser-dép
 | **Paramètres** | Configurer la plage de ports et le journal |
 | **Journal** | Ouvrir la fenêtre de logs |
 
-Un sélecteur de **thème** (Système / Clair / Sombre) est disponible en bas à droite.
+Le menu **Vue ▾** (Liste / Icônes, disposition des groupes, taille des icônes, tout déplier / replier) et un sélecteur de **thème** (Système / Clair / Sombre) sont disponibles en bas à droite.
 
 ---
 
@@ -600,6 +683,8 @@ Un sélecteur de **thème** (Système / Clair / Sombre) est disponible en bas à
 | Champ | Description |
 |-------|-------------|
 | **Nom** | Label unique affiché dans le tableau |
+| **Groupe** | Groupe de l'application (optionnel, `A/B` pour un sous-groupe — créé s'il n'existe pas) |
+| **Icône** | Icône personnalisée (« Choisir… ») ou automatique |
 | **IP distante** | Hôte cible distant |
 | **Port distant** | Port cible distant |
 | **Port local** | Port local fixe (optionnel) — si décoché, un port aléatoire de la plage configurée est utilisé |
@@ -710,7 +795,7 @@ Elles sont aussi modifiables directement depuis le dialogue de commande (bouton 
 
 ### Import / Export
 
-L'export sauvegarde l'intégralité des proxies et commandes dans un fichier JSON.
+L'export sauvegarde l'intégralité des proxies, groupes et commandes (icônes comprises) dans un fichier JSON.
 
 L'import détecte automatiquement les conflits :
 - **Nouveau** → sera ajouté
@@ -720,6 +805,9 @@ L'import détecte automatiquement les conflits :
 ---
 
 ### Paramètres
+
+#### Affichage
+Vue (Liste / Icônes), disposition des groupes en vue icônes (sections / onglets / panneau latéral) et taille des icônes.
 
 #### Plage de ports locaux
 Plage dans laquelle les ports locaux sont alloués **aléatoirement** à chaque tunnel.
@@ -756,6 +844,10 @@ Stocke les profils proxy et les commandes.
       "password": null
     }
   ],
+  "groups": [
+    { "path": "Serveurs", "order": 0, "collapsed": false },
+    { "path": "Serveurs/Windows", "order": 0, "collapsed": false }
+  ],
   "commands": [
     {
       "name": "Serveur RDP",
@@ -770,7 +862,9 @@ Stocke les profils proxy et les commandes.
       "keep_app_on_kill": false,
       "no_auto_cmd": false,
       "env": {},
-      "cwd": ""
+      "cwd": "",
+      "group": "Serveurs/Windows",
+      "icon": ""
     }
   ]
 }
@@ -781,6 +875,10 @@ Stocke les préférences et variables globales.
 
 ```json
 {
+  "view_mode": "list",
+  "icon_layout": "sections",
+  "icon_size": 48,
+  "sidebar_include_sub": true,
   "theme": "Système",
   "log_file_enabled": false,
   "log_file_path": "ProxyTunnelAppLauncher.log",
@@ -870,13 +968,17 @@ ProxyTunnelAppLauncher/
     tunnel_manager.py        # TunnelManager — cycle de vie des tunnels et processus
     config_io.py             # Lecture / écriture de configs.json
     settings_io.py           # Lecture / écriture de settings.json
+    icon_utils.py            # Extraction d'icônes et encodage base64
     ui/
-        main_window.py       # Fenêtre principale
-        command_tree.py      # Widget tableau des commandes
+        main_window.py       # Fenêtre principale (contrôleur des vues, menus, groupes)
         tree_delegate.py     # Rendu visuel du tableau
         log_window.py        # Fenêtre journal
+        views/
+            list_view.py     # Vue liste (arbre avec groupes)
+            icon_view.py     # Vue icônes (tuiles, sections / onglets / panneau latéral)
         dialogs/
             command_dialog.py    # Créer / modifier une commande
+            icon_picker_dialog.py # Choix d'icône (exe / dll / ico / images)
             proxy_dialog.py      # Gérer les profils proxy
             variables_dialog.py  # Gérer les variables globales
             settings_dialog.py   # Paramètres (ports, logs, thème)

@@ -216,6 +216,114 @@ and to the global environment. "KEY=" (empty) removes the variable.
         <source>Gérer les variables globales</source>
         <translation>Manage global variables</translation>
     </message>
+    <message>
+        <source>(aucun groupe)</source>
+        <translation>(no group)</translation>
+    </message>
+    <message>
+        <source>Groupe de l'application. Saisir un nouveau nom pour le créer,
+« / » pour un sous-groupe (ex : Clients/ACME).</source>
+        <translation>Application group. Type a new name to create it,
+“/” for a subgroup (e.g. Customers/ACME).</translation>
+    </message>
+    <message>
+        <source>Groupe</source>
+        <translation>Group</translation>
+    </message>
+    <message>
+        <source>Choisir…</source>
+        <translation>Choose…</translation>
+    </message>
+    <message>
+        <source>Automatique</source>
+        <translation>Automatic</translation>
+    </message>
+    <message>
+        <source>Icône de l'exécutable de la commande, ou icône par défaut</source>
+        <translation>Icon of the command's executable, or default icon</translation>
+    </message>
+    <message>
+        <source>Icône</source>
+        <translation>Icon</translation>
+    </message>
+    <message>
+        <source>Icône personnalisée</source>
+        <translation>Custom icon</translation>
+    </message>
+    <message>
+        <source>Icône automatique</source>
+        <translation>Automatic icon</translation>
+    </message>
+</context>
+<context>
+    <name>IconPickerDialog</name>
+    <message>
+        <source>Choisir une icône</source>
+        <translation>Choose an icon</translation>
+    </message>
+    <message>
+        <source>Fichier exe, dll, icl, ico ou image…</source>
+        <translation>exe, dll, icl, ico or image file…</translation>
+    </message>
+    <message>
+        <source>Parcourir…</source>
+        <translation>Browse…</translation>
+    </message>
+    <message>
+        <source>Depuis l'exécutable de la commande</source>
+        <translation>From the command's executable</translation>
+    </message>
+    <message>
+        <source>Icône automatique</source>
+        <translation>Automatic icon</translation>
+    </message>
+    <message>
+        <source>Icône de l'exécutable de la commande, ou icône par défaut</source>
+        <translation>Icon of the command's executable, or default icon</translation>
+    </message>
+    <message>
+        <source>Choisir un fichier d'icônes</source>
+        <translation>Choose an icon file</translation>
+    </message>
+    <message>
+        <source>Icônes et exécutables (*.exe *.dll *.icl *.cpl *.ico *.png *.svg *.jpg *.jpeg *.bmp *.gif);;Tous les fichiers (*)</source>
+        <translation>Icons and executables (*.exe *.dll *.icl *.cpl *.ico *.png *.svg *.jpg *.jpeg *.bmp *.gif);;All files (*)</translation>
+    </message>
+    <message>
+        <source>Aperçu :</source>
+        <translation>Preview:</translation>
+    </message>
+    <message>
+        <source>Aucune icône trouvée dans ce fichier.</source>
+        <translation>No icon found in this file.</translation>
+    </message>
+    <message>
+        <source>Bibliothèque d'icônes Windows</source>
+        <translation>Windows icon library</translation>
+    </message>
+    <message>
+        <source>{} icône(s) trouvée(s)</source>
+        <translation>{} icon(s) found</translation>
+    </message>
+</context>
+<context>
+    <name>IconView</name>
+    <message>
+        <source>Inclure les sous-groupes</source>
+        <translation>Include subgroups</translation>
+    </message>
+    <message>
+        <source>Toutes</source>
+        <translation>All</translation>
+    </message>
+    <message>
+        <source>Toutes les applications</source>
+        <translation>All applications</translation>
+    </message>
+    <message>
+        <source>Sans groupe</source>
+        <translation>Ungrouped</translation>
+    </message>
 </context>
 <context>
     <name>ImportDialog</name>
@@ -366,12 +474,6 @@ and to the global environment. "KEY=" (empty) removes the variable.
         <translation>Dark</translation>
     </message>
     <message>
-        <source>Template : {}
-Résolu   : {}</source>
-        <translation>Template: {}
-Resolved: {}</translation>
-    </message>
-    <message>
         <source>  ● En cours  127.0.0.1:{}</source>
         <translation>  ● Running  127.0.0.1:{}</translation>
     </message>
@@ -480,6 +582,182 @@ Please configure a valid proxy for this command.</translation>
     <message>
         <source>  ● En cours  (direct)</source>
         <translation>  ● Running  (direct)</translation>
+    </message>
+    <message>
+        <source>Filtrer (nom, cible, proxy, groupe, commande)…</source>
+        <translation>Filter (name, target, proxy, group, command)…</translation>
+    </message>
+    <message>
+        <source>Vue ▾</source>
+        <translation>View ▾</translation>
+    </message>
+    <message>
+        <source>Groupes en vue icônes</source>
+        <translation>Groups in icon view</translation>
+    </message>
+    <message>
+        <source>Taille des icônes</source>
+        <translation>Icon size</translation>
+    </message>
+    <message>
+        <source>Déplacer vers</source>
+        <translation>Move to</translation>
+    </message>
+    <message>
+        <source>(Racine)</source>
+        <translation>(Root)</translation>
+    </message>
+    <message>
+        <source>Lancer tout le groupe</source>
+        <translation>Launch whole group</translation>
+    </message>
+    <message>
+        <source>Tuer tout le groupe</source>
+        <translation>Kill whole group</translation>
+    </message>
+    <message>
+        <source>Nouveau groupe</source>
+        <translation>New group</translation>
+    </message>
+    <message>
+        <source>Renommer le groupe</source>
+        <translation>Rename group</translation>
+    </message>
+    <message>
+        <source>Nouveau nom :</source>
+        <translation>New name:</translation>
+    </message>
+    <message>
+        <source>Liste</source>
+        <translation>List</translation>
+    </message>
+    <message>
+        <source>Icônes</source>
+        <translation>Icons</translation>
+    </message>
+    <message>
+        <source>Sections repliables</source>
+        <translation>Collapsible sections</translation>
+    </message>
+    <message>
+        <source>Onglets</source>
+        <translation>Tabs</translation>
+    </message>
+    <message>
+        <source>Panneau latéral</source>
+        <translation>Side panel</translation>
+    </message>
+    <message>
+        <source>En cours (direct)</source>
+        <translation>Running (direct)</translation>
+    </message>
+    <message>
+        <source>aucun (lancement direct)</source>
+        <translation>none (direct launch)</translation>
+    </message>
+    <message>
+        <source>Commande</source>
+        <translation>Command</translation>
+    </message>
+    <message>
+        <source>Déplacer le groupe</source>
+        <translation>Move group</translation>
+    </message>
+    <message>
+        <source>Le nom d'un groupe ne peut pas contenir « / ».</source>
+        <translation>A group name cannot contain “/”.</translation>
+    </message>
+    <message>
+        <source>Groupe</source>
+        <translation>Group</translation>
+    </message>
+    <message>
+        <source>Template</source>
+        <translation>Template</translation>
+    </message>
+    <message>
+        <source>Nom du groupe dans {}
+(« / » pour créer des sous-groupes) :</source>
+        <translation>Group name in {}
+(“/” to create subgroups):</translation>
+    </message>
+    <message>
+        <source>{} px</source>
+        <translation>{} px</translation>
+    </message>
+    <message>
+        <source>Tout déplier</source>
+        <translation>Expand all</translation>
+    </message>
+    <message>
+        <source>Tout replier</source>
+        <translation>Collapse all</translation>
+    </message>
+    <message>
+        <source>En cours — 127.0.0.1:{}</source>
+        <translation>Running — 127.0.0.1:{}</translation>
+    </message>
+    <message>
+        <source>Arrêté</source>
+        <translation>Stopped</translation>
+    </message>
+    <message>
+        <source>Un groupe « {} » existe déjà à cet endroit.</source>
+        <translation>A group “{}” already exists there.</translation>
+    </message>
+    <message>
+        <source>Changer l'icône…</source>
+        <translation>Change icon…</translation>
+    </message>
+    <message>
+        <source>Nouveau groupe…</source>
+        <translation>New group…</translation>
+    </message>
+    <message>
+        <source>Nouvelle application ici…</source>
+        <translation>New application here…</translation>
+    </message>
+    <message>
+        <source>Nouveau sous-groupe…</source>
+        <translation>New subgroup…</translation>
+    </message>
+    <message>
+        <source>Renommer le groupe…</source>
+        <translation>Rename group…</translation>
+    </message>
+    <message>
+        <source>Supprimer le groupe</source>
+        <translation>Delete group</translation>
+    </message>
+    <message>
+        <source>Le groupe « {} » existe déjà.</source>
+        <translation>Group “{}” already exists.</translation>
+    </message>
+    <message>
+        <source>Supprimer le groupe « {} » ?
+Ses applications et sous-groupes seront déplacés dans {}.</source>
+        <translation>Delete group “{}”?
+Its applications and subgroups will be moved to {}.</translation>
+    </message>
+    <message>
+        <source>Icône automatique</source>
+        <translation>Automatic icon</translation>
+    </message>
+    <message>
+        <source>Nouvelle application…</source>
+        <translation>New application…</translation>
+    </message>
+    <message>
+        <source>Le groupe « {} » existe déjà. Fusionner les deux groupes ?</source>
+        <translation>Group “{}” already exists. Merge both groups?</translation>
+    </message>
+    <message>
+        <source>Options du groupe « {} »</source>
+        <translation>Group “{}” options</translation>
+    </message>
+    <message>
+        <source>{} (manquant)</source>
+        <translation>{} (missing)</translation>
     </message>
 </context>
 <context>
@@ -705,6 +983,53 @@ e.g.: DISPLAY={localhost}:0.0</translation>
     <message>
         <source>Ligne d'environnement invalide (attendu CLE=valeur) : {}</source>
         <translation>Invalid environment line (expected KEY=value): {}</translation>
+    </message>
+    <message>
+        <source>Affichage</source>
+        <translation>Display</translation>
+    </message>
+    <message>
+        <source>Liste</source>
+        <translation>List</translation>
+    </message>
+    <message>
+        <source>Icônes</source>
+        <translation>Icons</translation>
+    </message>
+    <message>
+        <source>Vue</source>
+        <translation>View</translation>
+    </message>
+    <message>
+        <source>Sections repliables</source>
+        <translation>Collapsible sections</translation>
+    </message>
+    <message>
+        <source>Onglets</source>
+        <translation>Tabs</translation>
+    </message>
+    <message>
+        <source>Panneau latéral</source>
+        <translation>Side panel</translation>
+    </message>
+    <message>
+        <source>Groupes en vue icônes</source>
+        <translation>Groups in icon view</translation>
+    </message>
+    <message>
+        <source>Taille des icônes</source>
+        <translation>Icon size</translation>
+    </message>
+    <message>
+        <source>{} px</source>
+        <translation>{} px</translation>
+    </message>
+</context>
+<context>
+    <name>TileGrid</name>
+    <message>
+        <source>(vide — déposer des applications ici)</source>
+        <translation>(empty — drop applications here)</translation>
     </message>
 </context>
 <context>

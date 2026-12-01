@@ -9,7 +9,8 @@ from PyQt6.QtWidgets import (
 )
 
 from ...models import (
-    CommandEntry, ProxyProfile, format_env_text, parse_env_text, resolve_text,
+    CommandEntry, ProxyProfile, format_env_text, normalize_group_path,
+    parse_env_text, resolve_text,
 )
 
 
@@ -19,9 +20,12 @@ class CommandDialog(QDialog):
     def __init__(self, parent=None, initial: Optional[CommandEntry] = None,
                  proxies: Optional[List[ProxyProfile]] = None,
                  global_vars: Optional[dict] = None,
-                 existing_names: Optional[List[str]] = None):
+                 existing_names: Optional[List[str]] = None,
+                 groups: Optional[List[str]] = None,
+                 default_group: str = ""):
         super().__init__(parent)
         self.result_command: Optional[CommandEntry] = None
+        self._icon_b64: str = initial.icon if initial else ""
         # Copies : proxies / variables créés depuis ce dialogue, relus par l'appelant
         # (proxies, global_vars) même si la commande est annulée.
         self.proxies: List[ProxyProfile] = list(proxies or [])
@@ -48,6 +52,37 @@ class CommandDialog(QDialog):
         form_id = QFormLayout(grp_id)
         self.name_edit = QLineEdit(c.name if c else "")
         form_id.addRow(self.tr("Nom (label)"), self.name_edit)
+
+        self.group_combo = QComboBox()
+        self.group_combo.setEditable(True)
+        self.group_combo.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        self.group_combo.addItem("")
+        for g in groups or []:
+            self.group_combo.addItem(g)
+        self.group_combo.setCurrentText(c.group if c else default_group)
+        self.group_combo.lineEdit().setPlaceholderText(self.tr("(aucun groupe)"))
+        self.group_combo.setToolTip(self.tr(
+            "Groupe de l'application. Saisir un nouveau nom pour le créer,\n"
+            "« / » pour un sous-groupe (ex : Clients/ACME)."
+        ))
+        form_id.addRow(self.tr("Groupe"), self.group_combo)
+
+        icon_row = QWidget()
+        icon_lay = QHBoxLayout(icon_row)
+        icon_lay.setContentsMargins(0, 0, 0, 0)
+        icon_lay.setSpacing(6)
+        self.icon_preview = QLabel()
+        self.icon_preview.setFixedSize(36, 36)
+        icon_lay.addWidget(self.icon_preview)
+        icon_choose = QPushButton(self.tr("Choisir…"))
+        icon_choose.clicked.connect(self._choose_icon)
+        icon_lay.addWidget(icon_choose)
+        icon_auto = QPushButton(self.tr("Automatique"))
+        icon_auto.setToolTip(self.tr("Icône de l'exécutable de la commande, ou icône par défaut"))
+        icon_auto.clicked.connect(self._auto_icon)
+        icon_lay.addWidget(icon_auto)
+        icon_lay.addStretch()
+        form_id.addRow(self.tr("Icône"), icon_row)
         layout.addWidget(grp_id)
 
         # ── Connexion cible ────────────────────────────────────────────────
@@ -234,6 +269,32 @@ class CommandDialog(QDialog):
         layout.addWidget(btns)
 
         self._on_proxy_changed()
+        self.cmd_edit.textChanged.connect(self._update_icon_preview)
+        self.console_chk.toggled.connect(self._update_icon_preview)
+        self._update_icon_preview()
+
+    # ── Icône ─────────────────────────────────────────────────────────────
+
+    def _update_icon_preview(self, *_):
+        from ...icon_utils import auto_icon, default_icon, icon_from_b64
+        icon = (icon_from_b64(self._icon_b64)
+                or auto_icon(self.cmd_edit.text(), self._global_vars)
+                or default_icon(self.console_chk.isChecked()))
+        self.icon_preview.setPixmap(icon.pixmap(32, 32))
+        self.icon_preview.setToolTip(self.tr("Icône personnalisée") if self._icon_b64
+                                     else self.tr("Icône automatique"))
+
+    def _choose_icon(self):
+        from .icon_picker_dialog import IconPickerDialog
+        dlg = IconPickerDialog(self, self._icon_b64, self.cmd_edit.text(),
+                               self._global_vars, self.console_chk.isChecked())
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self._icon_b64 = dlg.result_b64
+            self._update_icon_preview()
+
+    def _auto_icon(self):
+        self._icon_b64 = ""
+        self._update_icon_preview()
 
     def _is_direct(self) -> bool:
         return not self.proxy_combo.currentData()
@@ -381,6 +442,8 @@ class CommandDialog(QDialog):
             no_auto_cmd=no_auto_cmd,
             env=env,
             cwd=self.cwd_edit.text().strip(),
+            group=normalize_group_path(self.group_combo.currentText()),
+            icon=self._icon_b64,
         )
         self.accept()
 

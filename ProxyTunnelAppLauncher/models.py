@@ -101,6 +101,8 @@ class CommandEntry:
     no_auto_cmd: bool = False
     env: Dict[str, str] = field(default_factory=dict)
     cwd: str = ""
+    group: str = ""   # chemin du groupe « A/B/C », "" = racine
+    icon: str = ""    # PNG encodé en base64, "" = icône automatique
 
     def to_dict(self) -> dict:
         return {
@@ -117,6 +119,8 @@ class CommandEntry:
             "no_auto_cmd": self.no_auto_cmd,
             "env": self.env,
             "cwd": self.cwd,
+            "group": self.group,
+            "icon": self.icon,
         }
 
     @staticmethod
@@ -135,6 +139,27 @@ class CommandEntry:
             no_auto_cmd=bool(d.get("no_auto_cmd", False)),
             env={str(k): str(v) for k, v in (d.get("env") or {}).items()},
             cwd=d.get("cwd", "") or "",
+            group=normalize_group_path(d.get("group", "") or ""),
+            icon=d.get("icon", "") or "",
+        )
+
+
+@dataclass
+class GroupEntry:
+    """Groupe d'applications. `path` = « Parent/Enfant », `order` = rang parmi ses frères."""
+    path: str
+    order: int = 0
+    collapsed: bool = False
+
+    def to_dict(self) -> dict:
+        return {"path": self.path, "order": self.order, "collapsed": self.collapsed}
+
+    @staticmethod
+    def from_dict(d: dict) -> "GroupEntry":
+        return GroupEntry(
+            path=normalize_group_path(d.get("path", "")),
+            order=int(d.get("order", 0)),
+            collapsed=bool(d.get("collapsed", False)),
         )
 
 
@@ -144,6 +169,190 @@ class AppConfig:
     proxies: List[ProxyProfile] = field(default_factory=list)
     port_range: tuple = (20000, 30000)
     commands: List[CommandEntry] = field(default_factory=list)
+    groups: List[GroupEntry] = field(default_factory=list)
+
+
+# ── Groupes ───────────────────────────────────────────────────────────────────
+# Les groupes sont identifiés par leur chemin complet (« Clients/ACME/Prod »).
+# Une commande référence son groupe par ce chemin ; "" = racine.
+
+GROUP_SEP = "/"
+
+
+def normalize_group_path(path: str) -> str:
+    parts = [p.strip() for p in (path or "").split(GROUP_SEP)]
+    return GROUP_SEP.join(p for p in parts if p)
+
+
+def group_parent(path: str) -> str:
+    return path.rpartition(GROUP_SEP)[0] if path else ""
+
+
+def group_name(path: str) -> str:
+    return path.rpartition(GROUP_SEP)[2]
+
+
+def group_join(parent: str, name: str) -> str:
+    return normalize_group_path(f"{parent}{GROUP_SEP}{name}" if parent else name)
+
+
+def group_depth(path: str) -> int:
+    return path.count(GROUP_SEP) + 1 if path else 0
+
+
+def group_ancestors(path: str) -> List[str]:
+    """« A/B/C » → ["A", "A/B", "A/B/C"]."""
+    parts = path.split(GROUP_SEP) if path else []
+    return [GROUP_SEP.join(parts[:i + 1]) for i in range(len(parts))]
+
+
+def is_in_group(path: str, group: str, recursive: bool = True) -> bool:
+    """`path` (groupe d'une commande ou d'un sous-groupe) est-il dans `group` ?"""
+    if path == group:
+        return True
+    if not recursive:
+        return False
+    return group == "" or path.startswith(group + GROUP_SEP)
+
+
+def find_group(cfg: AppConfig, path: str) -> Optional[GroupEntry]:
+    return next((g for g in cfg.groups if g.path == path), None)
+
+
+def child_groups(cfg: AppConfig, parent: str) -> List[GroupEntry]:
+    return sorted((g for g in cfg.groups if g.path and group_parent(g.path) == parent),
+                  key=lambda g: (g.order, g.path.lower()))
+
+
+def group_commands(cfg: AppConfig, path: str) -> List[CommandEntry]:
+    """Commandes directement dans `path`, dans l'ordre global."""
+    return [c for c in cfg.commands if c.group == path]
+
+
+def walk_groups(cfg: AppConfig, parent: str = "") -> List[GroupEntry]:
+    """Parcours en profondeur (ordre d'affichage) des groupes sous `parent`."""
+    out: List[GroupEntry] = []
+    for g in child_groups(cfg, parent):
+        out.append(g)
+        out.extend(walk_groups(cfg, g.path))
+    return out
+
+
+def ensure_groups(cfg: AppConfig) -> None:
+    """Dédoublonne les groupes et crée ceux (et leurs parents) référencés
+    par les commandes ou les sous-groupes mais absents de la liste."""
+    seen: Dict[str, GroupEntry] = {}
+    for g in cfg.groups:
+        g.path = normalize_group_path(g.path)
+        if g.path and g.path not in seen:
+            seen[g.path] = g
+    wanted = [c.group for c in cfg.commands] + list(seen.keys())
+    for path in wanted:
+        for anc in group_ancestors(path):
+            if anc not in seen:
+                siblings = [s.order for s in seen.values() if group_parent(s.path) == group_parent(anc)]
+                seen[anc] = GroupEntry(path=anc, order=(max(siblings) + 1) if siblings else 0)
+    cfg.groups = list(seen.values())
+
+
+def add_group(cfg: AppConfig, path: str) -> str:
+    path = normalize_group_path(path)
+    if path and not find_group(cfg, path):
+        siblings = child_groups(cfg, group_parent(path))
+        cfg.groups.append(GroupEntry(path=path, order=(siblings[-1].order + 1) if siblings else 0))
+        ensure_groups(cfg)
+    return path
+
+
+def _reprefix(path: str, old: str, new: str) -> str:
+    if path == old:
+        return new
+    if path.startswith(old + GROUP_SEP):
+        return normalize_group_path(new + path[len(old):]) if new else path[len(old) + 1:]
+    return path
+
+
+def rename_group(cfg: AppConfig, old: str, new: str) -> bool:
+    """Renomme / déplace un groupe et tout son contenu. Fusionne si `new` existe.
+    Refuse de déplacer un groupe dans lui-même."""
+    new = normalize_group_path(new)
+    if not old or not new or old == new or new.startswith(old + GROUP_SEP):
+        return False
+    target_exists = find_group(cfg, new) is not None
+    for g in cfg.groups:
+        g.path = _reprefix(g.path, old, new)
+    for c in cfg.commands:
+        c.group = _reprefix(c.group, old, new)
+    if not target_exists:
+        moved = find_group(cfg, new)
+        siblings = [g for g in child_groups(cfg, group_parent(new)) if g is not moved]
+        if moved is not None:
+            moved.order = (siblings[-1].order + 1) if siblings else 0
+    ensure_groups(cfg)
+    return True
+
+
+def delete_group(cfg: AppConfig, path: str) -> None:
+    """Supprime un groupe : ses applications et sous-groupes remontent dans le parent."""
+    if not path:
+        return
+    parent = group_parent(path)
+    cfg.groups = [g for g in cfg.groups if g.path != path]
+    for g in cfg.groups:
+        if g.path.startswith(path + GROUP_SEP):
+            g.path = group_join(parent, g.path[len(path) + 1:])
+    for c in cfg.commands:
+        if c.group == path:
+            c.group = parent
+        elif c.group.startswith(path + GROUP_SEP):
+            c.group = group_join(parent, c.group[len(path) + 1:])
+    ensure_groups(cfg)
+
+
+def move_command(cfg: AppConfig, name: str, group: str, index: int = -1) -> bool:
+    """Place la commande `name` dans `group`, au rang `index` parmi les commandes
+    de ce groupe (-1 = à la fin). L'ordre global (`order`) est renuméroté."""
+    cmd = next((c for c in cfg.commands if c.name == name), None)
+    if cmd is None:
+        return False
+    group = normalize_group_path(group)
+    others = [c for c in cfg.commands if c is not cmd]
+    in_group = [c for c in others if c.group == group]
+    cmd.group = group
+    if 0 <= index < len(in_group):
+        pos = others.index(in_group[index])
+    elif in_group:
+        pos = others.index(in_group[-1]) + 1
+    else:
+        pos = len(others)
+    others.insert(pos, cmd)
+    cfg.commands = others
+    for i, c in enumerate(cfg.commands):
+        c.order = i
+    ensure_groups(cfg)
+    return True
+
+
+def move_group(cfg: AppConfig, path: str, new_parent: str, index: int = -1) -> Optional[str]:
+    """Déplace le groupe `path` sous `new_parent` au rang `index` parmi ses frères.
+    Retourne le nouveau chemin, ou None si impossible."""
+    new_parent = normalize_group_path(new_parent)
+    if not path or new_parent == path or new_parent.startswith(path + GROUP_SEP):
+        return None
+    new_path = group_join(new_parent, group_name(path))
+    if new_path != path:
+        if find_group(cfg, new_path) is not None:
+            return None   # un groupe du même nom existe déjà à destination
+        rename_group(cfg, path, new_path)
+    grp = find_group(cfg, new_path)
+    siblings = [g for g in child_groups(cfg, new_parent) if g is not grp]
+    if 0 <= index <= len(siblings):
+        siblings.insert(index, grp)
+    else:
+        siblings.append(grp)
+    for i, g in enumerate(siblings):
+        g.order = i
+    return new_path
 
 
 @dataclass
@@ -157,9 +366,17 @@ class AppSettings:
     language: str = "fr_FR"
     variables: Dict[str, str] = field(default_factory=lambda: dict(DEFAULT_VARIABLES))
     env: Dict[str, str] = field(default_factory=dict)
+    view_mode: str = "list"            # "list" | "icons"
+    icon_layout: str = "sections"      # "sections" | "tabs" | "sidebar"
+    icon_size: int = 48
+    sidebar_include_sub: bool = True
 
     def to_dict(self) -> dict:
         return {
+            "view_mode": self.view_mode,
+            "icon_layout": self.icon_layout,
+            "icon_size": self.icon_size,
+            "sidebar_include_sub": self.sidebar_include_sub,
             "theme": self.theme,
             "log_file_enabled": self.log_file_enabled,
             "log_file_path": self.log_file_path,
@@ -183,4 +400,9 @@ class AppSettings:
             language=d.get("language", "fr_FR"),
             variables=d.get("variables", dict(DEFAULT_VARIABLES)),
             env={str(k): str(v) for k, v in (d.get("env") or {}).items()},
+            view_mode=d.get("view_mode", "list") if d.get("view_mode") in ("list", "icons") else "list",
+            icon_layout=(d.get("icon_layout", "sections")
+                         if d.get("icon_layout") in ("sections", "tabs", "sidebar") else "sections"),
+            icon_size=int(d.get("icon_size", 48)),
+            sidebar_include_sub=bool(d.get("sidebar_include_sub", True)),
         )

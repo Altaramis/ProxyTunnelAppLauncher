@@ -20,6 +20,31 @@ class SettingsDialog(QDialog):
 
         layout = QVBoxLayout(self)
 
+        # ── Affichage ──────────────────────────────────────────────────────
+        grp_view = QGroupBox(self.tr("Affichage"))
+        form_view = QFormLayout(grp_view)
+
+        self.view_combo = QComboBox()
+        self.view_combo.addItem(self.tr("Liste"), "list")
+        self.view_combo.addItem(self.tr("Icônes"), "icons")
+        self.view_combo.setCurrentIndex(max(0, self.view_combo.findData(settings.view_mode)))
+        form_view.addRow(self.tr("Vue"), self.view_combo)
+
+        self.layout_combo = QComboBox()
+        self.layout_combo.addItem(self.tr("Sections repliables"), "sections")
+        self.layout_combo.addItem(self.tr("Onglets"), "tabs")
+        self.layout_combo.addItem(self.tr("Panneau latéral"), "sidebar")
+        self.layout_combo.setCurrentIndex(max(0, self.layout_combo.findData(settings.icon_layout)))
+        form_view.addRow(self.tr("Groupes en vue icônes"), self.layout_combo)
+
+        self.icon_size_combo = QComboBox()
+        for size in (32, 48, 64, 96):
+            self.icon_size_combo.addItem(self.tr("{} px").format(size), size)
+        self.icon_size_combo.setCurrentIndex(max(0, self.icon_size_combo.findData(settings.icon_size)))
+        form_view.addRow(self.tr("Taille des icônes"), self.icon_size_combo)
+
+        layout.addWidget(grp_view)
+
         # ── Journal fichier ────────────────────────────────────────────────
         grp_log = QGroupBox(self.tr("Journal fichier (log)"))
         form_log = QFormLayout(grp_log)
@@ -156,6 +181,9 @@ class SettingsDialog(QDialog):
         self._settings.log_file_level        = "DEBUG" if self.debug_chk.isChecked() else "INFO"
         self._settings.env                   = env
         self._settings.language              = self.lang_combo.currentData()
+        self._settings.view_mode             = self.view_combo.currentData()
+        self._settings.icon_layout           = self.layout_combo.currentData()
+        self._settings.icon_size             = self.icon_size_combo.currentData()
         self._port_range = [pmin, pmax]
         self.accept()
 
