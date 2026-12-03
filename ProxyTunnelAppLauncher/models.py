@@ -146,13 +146,16 @@ class CommandEntry:
 
 @dataclass
 class GroupEntry:
-    """Groupe d'applications. `path` = « Parent/Enfant », `order` = rang parmi ses frères."""
+    """Groupe d'applications. `path` = « Parent/Enfant », `order` = rang parmi ses frères.
+    `collapsed` est un état d'affichage : il est enregistré dans settings.json
+    (AppSettings.collapsed_groups), pas dans configs.json. Il est encore lu ici
+    pour migrer les configs v0.5.x."""
     path: str
     order: int = 0
     collapsed: bool = False
 
     def to_dict(self) -> dict:
-        return {"path": self.path, "order": self.order, "collapsed": self.collapsed}
+        return {"path": self.path, "order": self.order}
 
     @staticmethod
     def from_dict(d: dict) -> "GroupEntry":
@@ -370,9 +373,12 @@ class AppSettings:
     icon_layout: str = "sections"      # "sections" | "tabs" | "sidebar"
     icon_size: int = 48
     sidebar_include_sub: bool = True
+    # Groupes repliés (état d'affichage). None = jamais enregistré (migration depuis configs.json)
+    collapsed_groups: Optional[List[str]] = None
 
     def to_dict(self) -> dict:
         return {
+            "collapsed_groups": self.collapsed_groups or [],
             "view_mode": self.view_mode,
             "icon_layout": self.icon_layout,
             "icon_size": self.icon_size,
@@ -405,4 +411,6 @@ class AppSettings:
                          if d.get("icon_layout") in ("sections", "tabs", "sidebar") else "sections"),
             icon_size=int(d.get("icon_size", 48)),
             sidebar_include_sub=bool(d.get("sidebar_include_sub", True)),
+            collapsed_groups=([str(p) for p in d["collapsed_groups"]]
+                              if isinstance(d.get("collapsed_groups"), list) else None),
         )

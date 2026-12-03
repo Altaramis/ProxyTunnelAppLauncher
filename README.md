@@ -55,7 +55,11 @@ Command  : ssh user@{bind_ip} -p {bind_port}  [✓ Interactive console]
 
 ### Screenshot
 
-![Screenshot](screenshot.png)
+<p align="center">
+  <a href="docs/CAPTURES.md#english"><img src="docs/screenshots/overview_en.png" width="760" alt="Overview"></a>
+</p>
+
+<p align="center"><b><a href="docs/CAPTURES.md#english">📸 Screenshot tour →</a></b></p>
 
 ---
 
@@ -134,7 +138,7 @@ Applications can be organised into **groups and subgroups** (e.g. `Customers/ACM
 - **Drag and drop** an application onto a group (list or icon view) to move it; groups can also be dragged into another group or reordered
 - Each group shows the number of **running / total** applications (subgroups included)
 - Right-click a group: **Launch whole group**, **Kill whole group**, New application here, New subgroup, **Rename**, **Delete** (its applications and subgroups move up to the parent group), Expand / Collapse all
-- The expanded / collapsed state is saved
+- The expanded / collapsed state is saved automatically (in `settings.json`)
 
 #### Icons
 
@@ -160,6 +164,8 @@ Each application shows an **icon**:
 |--------|----------|
 | **Add** | Create a new command (in the selected group) |
 | **New group** | Create a group (in the selected group) |
+| **Save** | Save the configuration to `configs.json` (**Ctrl+S**) — enabled when there are unsaved changes |
+| **Reload** | Reload `configs.json` from disk, discarding unsaved changes |
 | **Stop all** | Stop all active tunnels |
 | **Export** | Save configuration to a JSON file |
 | **Import** | Load configuration with conflict handling |
@@ -169,6 +175,19 @@ Each application shows an **icon**:
 | **Log** | Open the log window |
 
 **View ▾** (List / Icons, group layout, icon size, expand / collapse all) and a **theme selector** (System / Light / Dark) are available at the bottom right.
+
+#### Saving the configuration
+
+Changes (applications, groups, proxies) are kept in memory until you **save** them:
+
+- **Save** button or **Ctrl+S**; unsaved changes are shown by a `*` in the window title and **"Unsaved changes"** in the status bar
+- On exit, if there are unsaved changes: **Save / Don't save / Cancel** — nothing is written when nothing changed
+- **Reload** discards unsaved changes and reloads `configs.json` (useful after a wrong move or a manual edit of the file)
+- Each save keeps the previous version as **`configs.json.bak`**; the file is written atomically (never left half-written)
+- If `configs.json` was modified outside the application since it was loaded, you are asked before it is overwritten
+- If `configs.json` or `settings.json` cannot be read at startup, a warning is shown and the file is **never overwritten automatically**
+
+Preferences (theme, view, variables, collapsed groups…) are saved automatically in `settings.json`.
 
 ---
 
@@ -318,7 +337,7 @@ Files are created automatically in the **working directory** on first run.
 > ⚠️ These files may contain addresses and passwords. They are excluded from the git repository by `.gitignore`.
 
 #### `configs.json`
-Stores proxy profiles and commands.
+Stores proxy profiles, groups and commands. Written only when you save (button, Ctrl+S, or on exit after confirmation); the previous version is kept as `configs.json.bak`.
 
 ```json
 {
@@ -333,8 +352,8 @@ Stores proxy profiles and commands.
     }
   ],
   "groups": [
-    { "path": "Servers", "order": 0, "collapsed": false },
-    { "path": "Servers/Windows", "order": 0, "collapsed": false }
+    { "path": "Servers", "order": 0 },
+    { "path": "Servers/Windows", "order": 0 }
   ],
   "commands": [
     {
@@ -359,10 +378,11 @@ Stores proxy profiles and commands.
 ```
 
 #### `settings.json`
-Stores preferences and global variables.
+Stores preferences, global variables and collapsed groups. Saved automatically whenever a preference changes.
 
 ```json
 {
+  "collapsed_groups": [],
   "view_mode": "list",
   "icon_layout": "sections",
   "icon_size": 48,
@@ -472,6 +492,7 @@ ProxyTunnelAppLauncher/
             settings_dialog.py   # Settings (ports, logs, theme)
             import_dialog.py     # Import with conflict handling
 ProxyTunnelAppLauncher.py    # Direct launcher
+docs/                        # Screenshot tour (CAPTURES.md + screenshots/)
 requirements.txt
 ```
 
@@ -561,7 +582,11 @@ Commande : ssh user@{bind_ip} -p {bind_port}  [✓ Console interactive]
 
 ### Capture d'écran
 
-![Capture d'écran](screenshot.png)
+<p align="center">
+  <a href="docs/CAPTURES.md#français"><img src="docs/screenshots/overview_fr.png" width="760" alt="Aperçu"></a>
+</p>
+
+<p align="center"><b><a href="docs/CAPTURES.md#français">📸 Visite guidée en images →</a></b></p>
 
 ---
 
@@ -640,7 +665,7 @@ Les applications peuvent être rangées dans des **groupes et sous-groupes** (ex
 - **Glisser-déposer** une application sur un groupe (vue liste ou icônes) pour la déplacer ; les groupes peuvent aussi être glissés dans un autre groupe ou réordonnés
 - Chaque groupe affiche le nombre d'applications **actives / total** (sous-groupes inclus)
 - Clic droit sur un groupe : **Lancer tout le groupe**, **Tuer tout le groupe**, Nouvelle application ici, Nouveau sous-groupe, **Renommer**, **Supprimer** (ses applications et sous-groupes remontent dans le groupe parent), Tout déplier / replier
-- L'état déplié / replié est conservé
+- L'état déplié / replié est conservé automatiquement (dans `settings.json`)
 
 #### Icônes
 
@@ -666,6 +691,8 @@ Chaque application affiche une **icône** :
 |--------|----------|
 | **Ajouter** | Créer une nouvelle commande (dans le groupe sélectionné) |
 | **Nouveau groupe** | Créer un groupe (dans le groupe sélectionné) |
+| **Enregistrer** | Enregistrer la configuration dans `configs.json` (**Ctrl+S**) — actif quand il y a des modifications non enregistrées |
+| **Recharger** | Recharger `configs.json` depuis le disque, en abandonnant les modifications non enregistrées |
 | **Tout arrêter** | Arrêter tous les tunnels actifs |
 | **Exporter** | Sauvegarder la configuration dans un fichier JSON |
 | **Importer** | Charger une configuration avec gestion des conflits |
@@ -675,6 +702,19 @@ Chaque application affiche une **icône** :
 | **Journal** | Ouvrir la fenêtre de logs |
 
 Le menu **Vue ▾** (Liste / Icônes, disposition des groupes, taille des icônes, tout déplier / replier) et un sélecteur de **thème** (Système / Clair / Sombre) sont disponibles en bas à droite.
+
+#### Enregistrement de la configuration
+
+Les modifications (applications, groupes, proxies) restent en mémoire jusqu'à ce qu'elles soient **enregistrées** :
+
+- Bouton **Enregistrer** ou **Ctrl+S** ; les modifications non enregistrées sont signalées par un `*` dans le titre de la fenêtre et **« Modifications non enregistrées »** dans la barre d'état
+- À la sortie, s'il y a des modifications : **Enregistrer / Ne pas enregistrer / Annuler** — rien n'est écrit si rien n'a changé
+- **Recharger** abandonne les modifications non enregistrées et relit `configs.json` (utile après une mauvaise manipulation ou une modification manuelle du fichier)
+- Chaque enregistrement conserve la version précédente dans **`configs.json.bak`** ; l'écriture est atomique (le fichier n'est jamais laissé à moitié écrit)
+- Si `configs.json` a été modifié en dehors de l'application depuis son chargement, une confirmation est demandée avant de l'écraser
+- Si `configs.json` ou `settings.json` est illisible au démarrage, un avertissement s'affiche et le fichier n'est **jamais écrasé automatiquement**
+
+Les préférences (thème, vue, variables, groupes repliés…) sont enregistrées automatiquement dans `settings.json`.
 
 ---
 
@@ -830,7 +870,7 @@ Les fichiers sont créés automatiquement dans le **répertoire de travail** au 
 > ⚠️ Ces fichiers peuvent contenir des adresses et mots de passe. Ils sont exclus du dépôt git par `.gitignore`.
 
 #### `configs.json`
-Stocke les profils proxy et les commandes.
+Stocke les profils proxy, les groupes et les commandes. Écrit uniquement à l'enregistrement (bouton, Ctrl+S, ou à la sortie après confirmation) ; la version précédente est conservée dans `configs.json.bak`.
 
 ```json
 {
@@ -845,8 +885,8 @@ Stocke les profils proxy et les commandes.
     }
   ],
   "groups": [
-    { "path": "Serveurs", "order": 0, "collapsed": false },
-    { "path": "Serveurs/Windows", "order": 0, "collapsed": false }
+    { "path": "Serveurs", "order": 0 },
+    { "path": "Serveurs/Windows", "order": 0 }
   ],
   "commands": [
     {
@@ -871,10 +911,11 @@ Stocke les profils proxy et les commandes.
 ```
 
 #### `settings.json`
-Stocke les préférences et variables globales.
+Stocke les préférences, les variables globales et les groupes repliés. Enregistré automatiquement à chaque changement de préférence.
 
 ```json
 {
+  "collapsed_groups": [],
   "view_mode": "list",
   "icon_layout": "sections",
   "icon_size": 48,
@@ -984,6 +1025,7 @@ ProxyTunnelAppLauncher/
             settings_dialog.py   # Paramètres (ports, logs, thème)
             import_dialog.py     # Import avec gestion des conflits
 ProxyTunnelAppLauncher.py    # Lanceur direct
+docs/                        # Visite guidée en images (CAPTURES.md + screenshots/)
 requirements.txt
 ```
 

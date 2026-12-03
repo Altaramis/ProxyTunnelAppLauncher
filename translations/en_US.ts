@@ -759,6 +759,104 @@ Its applications and subgroups will be moved to {}.</translation>
         <source>{} (manquant)</source>
         <translation>{} (missing)</translation>
     </message>
+    <message>
+        <source>Fichier de configuration illisible</source>
+        <translation>Unreadable configuration file</translation>
+    </message>
+    <message>
+        <source>  ● Modifications non enregistrées  </source>
+        <translation>  ● Unsaved changes  </translation>
+    </message>
+    <message>
+        <source>Modifications non enregistrées</source>
+        <translation>Unsaved changes</translation>
+    </message>
+    <message>
+        <source>Enregistrer</source>
+        <translation>Save</translation>
+    </message>
+    <message>
+        <source>Ne pas enregistrer</source>
+        <translation>Don't save</translation>
+    </message>
+    <message>
+        <source>Annuler</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>Recharger</source>
+        <translation>Reload</translation>
+    </message>
+    <message>
+        <source>Le fichier {} n'a pas pu être lu :
+{}
+
+L'application démarre avec une configuration vide. Le fichier ne sera pas écrasé sans votre confirmation.</source>
+        <translation>The file {} could not be read:
+{}
+
+The application starts with an empty configuration. The file will not be overwritten without your confirmation.</translation>
+    </message>
+    <message>
+        <source>Le fichier {} n'a pas pu être lu :
+{}
+
+Les réglages par défaut sont utilisés et le fichier ne sera pas modifié pendant cette session.</source>
+        <translation>The file {} could not be read:
+{}
+
+Default settings are used and the file will not be modified during this session.</translation>
+    </message>
+    <message>
+        <source>La configuration a été modifiée.
+Enregistrer les modifications dans {} ?</source>
+        <translation>The configuration has been modified.
+Save the changes to {}?</translation>
+    </message>
+    <message>
+        <source>Enregistrer la configuration dans {} (Ctrl+S)</source>
+        <translation>Save the configuration to {} (Ctrl+S)</translation>
+    </message>
+    <message>
+        <source>Le fichier {} n'avait pas pu être lu au démarrage.
+L'écraser avec la configuration actuelle ?
+(une copie sera conservée dans {}.bak)</source>
+        <translation>The file {} could not be read at startup.
+Overwrite it with the current configuration?
+(a copy will be kept in {}.bak)</translation>
+    </message>
+    <message>
+        <source>Impossible d'enregistrer {} :
+{}</source>
+        <translation>Unable to save {}:
+{}</translation>
+    </message>
+    <message>
+        <source>Abandonner les modifications non enregistrées et recharger {} ?</source>
+        <translation>Discard unsaved changes and reload {}?</translation>
+    </message>
+    <message>
+        <source>Le fichier {} n'a pas pu être lu :
+{}
+
+La configuration actuelle est conservée.</source>
+        <translation>The file {} could not be read:
+{}
+
+The current configuration is kept.</translation>
+    </message>
+    <message>
+        <source>Recharger {} depuis le disque (abandonne les modifications non enregistrées)</source>
+        <translation>Reload {} from disk (discards unsaved changes)</translation>
+    </message>
+    <message>
+        <source>Le fichier {} a été modifié en dehors de l'application depuis son chargement.
+L'écraser quand même ?
+(une copie sera conservée dans {}.bak)</source>
+        <translation>The file {} was modified outside the application since it was loaded.
+Overwrite it anyway?
+(a copy will be kept in {}.bak)</translation>
+    </message>
 </context>
 <context>
     <name>ProxyManagerDialog</name>

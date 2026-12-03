@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import html
+import json
 import logging
 import logging.handlers
 import os
@@ -13,7 +14,7 @@ import time
 from typing import List, Optional
 
 from PyQt6.QtCore import QTimer, Qt
-from PyQt6.QtGui import QIcon, QPalette, QColor
+from PyQt6.QtGui import QColor, QIcon, QKeySequence, QPalette, QShortcut
 from PyQt6.QtWidgets import (
     QApplication, QDialog, QFileDialog, QHBoxLayout, QHeaderView, QInputDialog,
     QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox, QPushButton,
@@ -21,7 +22,7 @@ from PyQt6.QtWidgets import (
 )
 
 from .. import __version__
-from ..config_io import load_config, save_config
+from ..config_io import ConfigLoadError, config_to_dict, load_config, save_config
 from ..icon_utils import command_icon, folder_icon
 from ..models import (
     AppConfig, CommandEntry, GroupEntry, PortRangeExhaustedError, add_group,
@@ -30,7 +31,7 @@ from ..models import (
     group_parent, is_in_group, move_command, move_group, normalize_group_path,
     rename_group, walk_groups,
 )
-from ..settings_io import load_settings, save_settings
+from ..settings_io import SettingsLoadError, load_settings, save_settings
 from ..tunnel_manager import TunnelManager
 from .dialogs.command_dialog import CommandDialog
 from .dialogs.icon_picker_dialog import IconPickerDialog
@@ -111,7 +112,8 @@ class MainWindow(QMainWindow):
 
     def __init__(self):
         super().__init__()
-        self.setWindowTitle(f"ProxyTunnel AppLauncher  v{__version__}")
+        self._base_title = f"ProxyTunnel AppLauncher  v{__version__}"
+        self.setWindowTitle(self._base_title)
         self.resize(1100, 660)
         if getattr(sys, "frozen", False):
             # PyInstaller extrait dans sys._MEIPASS ; Nuitka place les fichiers à côté de l'exe
@@ -122,8 +124,18 @@ class MainWindow(QMainWindow):
         if os.path.exists(_logo_path):
             self.setWindowIcon(QIcon(_logo_path))
 
-        self.settings = load_settings(self.SETTINGS_FILE)
+        # Fichiers illisibles au démarrage : ne jamais les écraser automatiquement
+        self._settings_load_error: Optional[str] = None
+        try:
+            self.settings = load_settings(self.SETTINGS_FILE, strict=True)
+        except SettingsLoadError as e:
+            self.settings = load_settings(self.SETTINGS_FILE)   # valeurs par défaut
+            self._settings_load_error = str(e)
+        self._settings_snapshot = self._settings_dump()
         self.app_config = AppConfig()
+        self._config_snapshot: Optional[str] = None     # état enregistré (JSON)
+        self._config_stat = None                        # (mtime, taille) au dernier chargement/enregistrement
+        self._config_load_error: Optional[str] = None
 
         self.log_q = queue.Queue()
         self._log_window = LogWindow(self)
@@ -217,6 +229,8 @@ class MainWindow(QMainWindow):
         for key, slot, style in [
             ("Ajouter",      lambda: self._add_command(), "background:#27ae60;color:white;border-radius:3px;"),
             ("Nouveau groupe", lambda: self._new_group(self._active_view().current_group()), ""),
+            ("Enregistrer",  self._save_config_now,   ""),
+            ("Recharger",    self._reload_config,      ""),
             ("Tout arrêter", self._stop_all,           "background:#c0392b;color:white;border-radius:3px;"),
             ("Exporter",     self._export_config,      ""),
             ("Importer",     self._import_config,      ""),
@@ -230,7 +244,13 @@ class MainWindow(QMainWindow):
                 btn.setStyleSheet(style)
             btn.clicked.connect(slot)
             bb.addWidget(btn)
-            if key in ("Nouveau groupe", "Tout arrêter"):
+            if key == "Enregistrer":
+                self._btn_save = btn
+                btn.setToolTip(self.tr("Enregistrer la configuration dans {} (Ctrl+S)").format(self.CONFIG_FILE))
+            elif key == "Recharger":
+                btn.setToolTip(self.tr("Recharger {} depuis le disque (abandonne les modifications non enregistrées)")
+                               .format(self.CONFIG_FILE))
+            if key in ("Nouveau groupe", "Recharger", "Tout arrêter"):
                 sep = QLabel(" | ")
                 sep.setStyleSheet("color:gray;")
                 bb.addWidget(sep)
@@ -260,9 +280,12 @@ class MainWindow(QMainWindow):
         self._sb_cmds    = QLabel()
         self._sb_running = QLabel()
         self._sb_log     = QLabel()
+        self._sb_dirty   = QLabel()
+        self._sb_dirty.setStyleSheet("color:#e67e22;font-weight:bold;")
         sb = self.statusBar()
-        for w in (self._sb_cmds, self._sb_running, self._sb_log):
+        for w in (self._sb_cmds, self._sb_running, self._sb_log, self._sb_dirty):
             sb.addWidget(w)
+        QShortcut(QKeySequence(QKeySequence.StandardKey.Save), self, self._save_config_now)
         self._update_status_bar()
 
     # ── Theme ─────────────────────────────────────────────────────────────
@@ -741,6 +764,8 @@ class MainWindow(QMainWindow):
 
     def _refresh_status(self):
         self._update_status_bar()
+        self._update_dirty_ui()
+        self._save_settings()
         self._active_view().refresh_status()
 
     def _on_session_ended(self, command_name: str):
@@ -841,7 +866,7 @@ class MainWindow(QMainWindow):
         if dlg.variables_changed:
             self.settings.variables = dict(dlg.global_vars)
             self.tunnel_manager.global_vars = self.settings.variables
-            save_settings(self.settings, self.SETTINGS_FILE)
+            self._save_settings()
             self._rebuild_views()
 
     def _change_icon(self, cmd: CommandEntry):
@@ -910,7 +935,7 @@ class MainWindow(QMainWindow):
             self.settings.variables = dlg.get_result()
             self.tunnel_manager.global_vars = self.settings.variables
             self.tunnel_manager.global_env = self.settings.env
-            save_settings(self.settings, self.SETTINGS_FILE)
+            self._save_settings()
 
     def _open_settings(self):
         dlg = SettingsDialog(self, self.settings, self.app_config.port_range)
@@ -920,7 +945,7 @@ class MainWindow(QMainWindow):
             self.tunnel_manager.set_port_range(*new_range)
             self.tunnel_manager.global_env = self.settings.env
             self._reconfigure_file_logger()
-            save_settings(self.settings, self.SETTINGS_FILE)
+            self._save_settings()
             # disposition / taille des icônes potentiellement modifiées
             self._dirty_views.add(self.icon_view)
             self._apply_view_mode()
@@ -1059,24 +1084,169 @@ class MainWindow(QMainWindow):
     # ── Lifecycle ─────────────────────────────────────────────────────────
 
     def _load_default_config(self):
+        self.tunnel_manager.global_vars = self.settings.variables
+        self.tunnel_manager.global_env = self.settings.env
         try:
-            self.app_config = load_config(self.CONFIG_FILE)
-            self.tunnel_manager.global_vars = self.settings.variables
-            self.tunnel_manager.global_env = self.settings.env
-            self.tunnel_manager.set_port_range(*self.app_config.port_range)
+            self.app_config = load_config(self.CONFIG_FILE, strict=True)
             self._log(f"Configurations chargées depuis {self.CONFIG_FILE}")
-        except Exception as e:
+        except ConfigLoadError as e:
+            self.app_config = AppConfig()
+            self._config_load_error = str(e)
             self._log(f"Erreur chargement config: {e}", level="ERROR")
+        self.tunnel_manager.set_port_range(*self.app_config.port_range)
+        self._apply_collapsed_from_settings()
+        self._mark_config_saved()
         self.view_stack.setCurrentWidget(self._active_view())
         self._rebuild_views()
+        if self._config_load_error or self._settings_load_error:
+            QTimer.singleShot(0, self._warn_load_errors)
+
+    def _warn_load_errors(self):
+        msgs = []
+        if self._config_load_error:
+            msgs.append(self.tr("Le fichier {} n'a pas pu être lu :\n{}\n\n"
+                                "L'application démarre avec une configuration vide. "
+                                "Le fichier ne sera pas écrasé sans votre confirmation.")
+                        .format(self.CONFIG_FILE, self._config_load_error))
+        if self._settings_load_error:
+            msgs.append(self.tr("Le fichier {} n'a pas pu être lu :\n{}\n\n"
+                                "Les réglages par défaut sont utilisés et le fichier "
+                                "ne sera pas modifié pendant cette session.")
+                        .format(self.SETTINGS_FILE, self._settings_load_error))
+        QMessageBox.warning(self, self.tr("Fichier de configuration illisible"), "\n\n".join(msgs))
+
+    # ── Enregistrement de la configuration ───────────────────────────────
+
+    def _config_dump(self) -> str:
+        return json.dumps(config_to_dict(self.app_config), sort_keys=True, ensure_ascii=False)
+
+    def _config_file_stat(self):
+        try:
+            st = os.stat(self.CONFIG_FILE)
+            return st.st_mtime_ns, st.st_size
+        except OSError:
+            return None
+
+    def _mark_config_saved(self):
+        self._config_snapshot = self._config_dump()
+        self._config_stat = self._config_file_stat()
+        self._update_dirty_ui()
+
+    def is_config_dirty(self) -> bool:
+        return self._config_snapshot is not None and self._config_dump() != self._config_snapshot
+
+    def _update_dirty_ui(self):
+        dirty = self.is_config_dirty()
+        title = self._base_title + ("  *" if dirty else "")
+        if self.windowTitle() != title:
+            self.setWindowTitle(title)
+        text = self.tr("  ● Modifications non enregistrées  ") if dirty else ""
+        if self._sb_dirty.text() != text:
+            self._sb_dirty.setText(text)
+        if self._btn_save.isEnabled() != dirty:
+            self._btn_save.setEnabled(dirty)
+
+    def _save_config_now(self) -> bool:
+        """Enregistre configs.json (copie de l'ancienne version en .bak).
+        Retourne False si l'enregistrement est annulé ou a échoué."""
+        exists = os.path.exists(self.CONFIG_FILE)
+        if exists and self._config_load_error:
+            if QMessageBox.question(
+                self, self.tr("Enregistrer"),
+                self.tr("Le fichier {} n'avait pas pu être lu au démarrage.\n"
+                        "L'écraser avec la configuration actuelle ?\n"
+                        "(une copie sera conservée dans {}.bak)").format(self.CONFIG_FILE, self.CONFIG_FILE),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            ) != QMessageBox.StandardButton.Yes:
+                return False
+        elif exists and self._config_stat is not None and self._config_file_stat() != self._config_stat:
+            if QMessageBox.question(
+                self, self.tr("Enregistrer"),
+                self.tr("Le fichier {} a été modifié en dehors de l'application "
+                        "depuis son chargement.\nL'écraser quand même ?\n"
+                        "(une copie sera conservée dans {}.bak)").format(self.CONFIG_FILE, self.CONFIG_FILE),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            ) != QMessageBox.StandardButton.Yes:
+                return False
+        try:
+            save_config(self.app_config, self.CONFIG_FILE, backup=True)
+        except Exception as e:
+            QMessageBox.critical(self, self.tr("Erreur"),
+                                 self.tr("Impossible d'enregistrer {} :\n{}").format(self.CONFIG_FILE, e))
+            self._log(f"Erreur d'enregistrement de {self.CONFIG_FILE} : {e}", level="ERROR")
+            return False
+        self._config_load_error = None
+        self._mark_config_saved()
+        self._log(f"Configuration enregistrée dans {self.CONFIG_FILE}")
+        return True
+
+    def _reload_config(self):
+        if self.is_config_dirty() and QMessageBox.question(
+            self, self.tr("Recharger"),
+            self.tr("Abandonner les modifications non enregistrées et recharger {} ?").format(self.CONFIG_FILE),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+        ) != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            cfg = load_config(self.CONFIG_FILE, strict=True)
+        except ConfigLoadError as e:
+            QMessageBox.warning(self, self.tr("Recharger"),
+                                self.tr("Le fichier {} n'a pas pu être lu :\n{}\n\n"
+                                        "La configuration actuelle est conservée.").format(self.CONFIG_FILE, e))
+            return
+        self.app_config = cfg
+        self._config_load_error = None
+        self.tunnel_manager.set_port_range(*cfg.port_range)
+        self._apply_collapsed_from_settings()
+        self._mark_config_saved()
+        self._rebuild_views()
+        self._log(f"Configuration rechargée depuis {self.CONFIG_FILE}")
+
+    # ── Réglages (settings.json) : enregistrés automatiquement s'ils changent
+
+    def _settings_dump(self) -> str:
+        return json.dumps(self.settings.to_dict(), sort_keys=True, ensure_ascii=False)
+
+    def _apply_collapsed_from_settings(self):
+        if self.settings.collapsed_groups is None:
+            # Migration v0.5.x : l'état replié était stocké dans configs.json
+            self.settings.collapsed_groups = sorted(g.path for g in self.app_config.groups if g.collapsed)
+        collapsed = set(self.settings.collapsed_groups)
+        for g in self.app_config.groups:
+            g.collapsed = g.path in collapsed
+
+    def _save_settings(self):
+        """Écrit settings.json seulement s'il a changé (et s'il était lisible)."""
+        self.settings.collapsed_groups = sorted(g.path for g in self.app_config.groups if g.collapsed)
+        if self._settings_load_error:
+            return
+        dump = self._settings_dump()
+        if dump != self._settings_snapshot:
+            save_settings(self.settings, self.SETTINGS_FILE)
+            self._settings_snapshot = dump
 
     def closeEvent(self, event):
+        if self.is_config_dirty():
+            box = QMessageBox(QMessageBox.Icon.Question, self.tr("Modifications non enregistrées"),
+                              self.tr("La configuration a été modifiée.\n"
+                                      "Enregistrer les modifications dans {} ?").format(self.CONFIG_FILE),
+                              QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard |
+                              QMessageBox.StandardButton.Cancel, self)
+            box.button(QMessageBox.StandardButton.Save).setText(self.tr("Enregistrer"))
+            box.button(QMessageBox.StandardButton.Discard).setText(self.tr("Ne pas enregistrer"))
+            box.button(QMessageBox.StandardButton.Cancel).setText(self.tr("Annuler"))
+            box.setDefaultButton(QMessageBox.StandardButton.Save)
+            box.setEscapeButton(QMessageBox.StandardButton.Cancel)
+            box.exec()
+            answer = box.standardButton(box.clickedButton())
+            if answer not in (QMessageBox.StandardButton.Save, QMessageBox.StandardButton.Discard):
+                event.ignore()
+                return
+            if answer == QMessageBox.StandardButton.Save and not self._save_config_now():
+                event.ignore()
+                return
         self.tunnel_manager.stop_all()
-        try:
-            save_config(self.app_config, self.CONFIG_FILE)
-        except Exception:
-            pass
-        save_settings(self.settings, self.SETTINGS_FILE)
+        self._save_settings()
         event.accept()
 
 
