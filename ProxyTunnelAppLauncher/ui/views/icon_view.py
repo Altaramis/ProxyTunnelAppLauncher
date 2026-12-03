@@ -16,7 +16,7 @@ from PyQt6.QtWidgets import (
     QVBoxLayout, QWidget, QWidgetItem,
 )
 
-from ...icon_utils import folder_icon
+from ...icon_utils import default_icon, folder_icon
 from ...models import (
     child_groups, group_ancestors, group_commands, group_depth, group_name,
     is_in_group, walk_groups,
@@ -444,8 +444,13 @@ class SectionsPanel(QScrollArea):
         cfg = ctl.app_config
         filtering = ctl.filter_active()
 
+        def show_empty_grid(path: str) -> bool:
+            # Un groupe sans application mais avec des sous-groupes affichés n'a pas
+            # besoin de la zone « (vide — déposer…) » : son en-tête accepte le dépôt.
+            return not filtering and not (recursive and child_groups(cfg, path))
+
         root_cmds = [c for c in group_commands(cfg, root) if ctl.cmd_visible(c)]
-        if root_cmds or (root and not filtering):
+        if root_cmds or (root and show_empty_grid(root)):
             grid = TileGrid(view, root, root_cmds)
             self.grids[root] = grid
             lay.addWidget(grid)
@@ -460,6 +465,8 @@ class SectionsPanel(QScrollArea):
                 self.headers[g.path] = header
                 lay.addWidget(header)
                 cmds = [c for c in group_commands(cfg, g.path) if ctl.cmd_visible(c)]
+                if not cmds and not show_empty_grid(g.path):
+                    continue
                 grid = TileGrid(view, g.path, cmds)
                 grid.setContentsMargins((group_depth(g.path) - base_depth - 1) * 18, 0, 0, 0)
                 self.grids[g.path] = grid
@@ -711,8 +718,7 @@ class IconView(QWidget):
         return tabs
 
     def ctl_root_icon(self):
-        from PyQt6.QtWidgets import QStyle
-        return QApplication.style().standardIcon(QStyle.StandardPixmap.SP_DesktopIcon)
+        return default_icon(False)
 
     def _on_tab_changed(self, idx: int):
         if 0 <= idx < len(self._panels):

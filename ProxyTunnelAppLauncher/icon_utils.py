@@ -26,6 +26,10 @@ IMAGE_EXT = (".png", ".svg", ".jpg", ".jpeg", ".bmp", ".gif", ".webp", ".xpm")
 
 _b64_cache: Dict[str, QIcon] = {}
 _auto_cache: Dict[str, Optional[QIcon]] = {}
+# Résolution commande -> exécutable (shutil.which parcourt tout le PATH : coûteux)
+_exe_cache: Dict[tuple, Optional[str]] = {}
+# Icônes standard du style : QStyle.standardIcon interroge le shell Windows (~30 ms/appel)
+_std_cache: Dict[QStyle.StandardPixmap, QIcon] = {}
 
 
 # ── Extraction ────────────────────────────────────────────────────────────────
@@ -142,7 +146,15 @@ def icon_from_b64(b64: str) -> Optional[QIcon]:
 # ── Icône automatique ─────────────────────────────────────────────────────────
 
 def executable_from_command(command: str, global_vars: Optional[dict] = None) -> Optional[str]:
-    """Chemin de l'exécutable désigné par le premier mot de la commande, s'il existe."""
+    """Chemin de l'exécutable désigné par le premier mot de la commande, s'il existe.
+    Résultat mis en cache (vidé par clear_auto_cache)."""
+    key = (command or "", tuple(sorted((global_vars or {}).items())))
+    if key not in _exe_cache:
+        _exe_cache[key] = _find_executable(command, global_vars)
+    return _exe_cache[key]
+
+
+def _find_executable(command: str, global_vars: Optional[dict]) -> Optional[str]:
     from .models import resolve_text
     text = resolve_text(command or "", global_vars or {}).strip()
     if not text:
@@ -178,14 +190,22 @@ def auto_icon(command: str, global_vars: Optional[dict] = None) -> Optional[QIco
     return _auto_cache[exe]
 
 
+def standard_icon(pm: QStyle.StandardPixmap) -> QIcon:
+    """Icône standard du style, mise en cache."""
+    icon = _std_cache.get(pm)
+    if icon is None:
+        icon = QApplication.style().standardIcon(pm)
+        _std_cache[pm] = icon
+    return icon
+
+
 def default_icon(console: bool = False) -> QIcon:
-    style = QApplication.style()
-    pm = QStyle.StandardPixmap.SP_ComputerIcon if console else QStyle.StandardPixmap.SP_DesktopIcon
-    return style.standardIcon(pm)
+    return standard_icon(QStyle.StandardPixmap.SP_ComputerIcon if console
+                         else QStyle.StandardPixmap.SP_DesktopIcon)
 
 
 def folder_icon() -> QIcon:
-    return QApplication.style().standardIcon(QStyle.StandardPixmap.SP_DirIcon)
+    return standard_icon(QStyle.StandardPixmap.SP_DirIcon)
 
 
 def command_icon(cmd, global_vars: Optional[dict] = None) -> QIcon:
@@ -197,3 +217,4 @@ def command_icon(cmd, global_vars: Optional[dict] = None) -> QIcon:
 
 def clear_auto_cache() -> None:
     _auto_cache.clear()
+    _exe_cache.clear()

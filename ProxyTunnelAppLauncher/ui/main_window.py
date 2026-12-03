@@ -77,6 +77,7 @@ def _dark_palette() -> QPalette:
     p.setColor(QPalette.ColorRole.HighlightedText, Qt.GlobalColor.white)
     p.setColor(QPalette.ColorRole.Link,            hi)
     p.setColor(QPalette.ColorRole.Midlight,        mid)
+    p.setColor(QPalette.ColorRole.PlaceholderText, QColor(140, 140, 140))
     return p
 
 
@@ -99,6 +100,8 @@ def _light_palette() -> QPalette:
     p.setColor(QPalette.ColorRole.Highlight,        hi)
     p.setColor(QPalette.ColorRole.HighlightedText,  white)
     p.setColor(QPalette.ColorRole.Link,             hi)
+    # Sans ce rôle, Qt garde un gris quasi blanc : textes indicatifs invisibles
+    p.setColor(QPalette.ColorRole.PlaceholderText,  QColor(120, 120, 120))
     return p
 
 
@@ -165,7 +168,12 @@ class MainWindow(QMainWindow):
         self.filter_edit = QLineEdit()
         self.filter_edit.setClearButtonEnabled(True)
         self.filter_edit.setPlaceholderText(self.tr("Filtrer (nom, cible, proxy, groupe, commande)…"))
-        self.filter_edit.textChanged.connect(self._on_filter_changed)
+        # Reconstruction différée : une seule fois quand la saisie s'arrête
+        self._filter_timer = QTimer(self)
+        self._filter_timer.setSingleShot(True)
+        self._filter_timer.setInterval(200)
+        self._filter_timer.timeout.connect(self._apply_filter)
+        self.filter_edit.textChanged.connect(lambda _: self._filter_timer.start())
         top.addWidget(self.filter_edit, 1)
         layout.addLayout(top)
 
@@ -331,9 +339,11 @@ class MainWindow(QMainWindow):
         self._dirty_views.add(self.icon_view)
         self._set_view_mode("icons")
 
-    def _on_filter_changed(self, text: str):
-        self._filter = text.strip().lower()
-        self._rebuild_views()
+    def _apply_filter(self):
+        text = self.filter_edit.text().strip().lower()
+        if text != self._filter:
+            self._filter = text
+            self._rebuild_views()
 
     def _on_header_clicked(self, col: int):
         if col == COL_ACTIONS:

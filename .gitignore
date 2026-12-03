@@ -38,3 +38,5 @@ translations/*.qm
 
 # Local release notes
 releases/
+# Dossier de travail temporaire (captures, essais)
+tmp/
