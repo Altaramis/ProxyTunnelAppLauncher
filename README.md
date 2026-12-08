@@ -150,13 +150,23 @@ Each application shows an **icon**:
 
 #### Icon view
 
-**View ▾** (bottom right) switches between the **List** and an **Icons** "desktop" view:
+**View ▾** (bottom right) switches between the **List**, an **Icons** "desktop" view and the **Explorer** view:
 
 - One tile per application: icon + name; the **tooltip** shows status, local port, target, proxy, group and resolved command
 - **Running**: green border, background and badge — **missing proxy**: red border — selection: highlight colour
 - **Double-click** = launch / relaunch, **right-click** = same menu as the list, drag and drop to change group
 - Three **group layouts** (View ▾ menu or Settings): **collapsible sections**, **tabs** (one per top-level group; hovering a tab while dragging opens it) or **side panel** (group tree + grid, with an *Include subgroups* option)
 - Icon size: 32, 48, 64 or 96 px
+
+#### Explorer view
+
+A two-pane view combining the group tree and the running applications:
+
+- **Left**: groups, subgroups and applications (icon + name) with a **status dot** — green = running, red = missing proxy, grey ring = stopped. A group shows a green dot only when it is **collapsed** and contains running applications
+- **Right**: **only the running applications**, as **Icons** (tiles with tooltip) or as a **List** (name, status, target, proxy, group — no action buttons, no tree)
+- **"Selected group only"** limits the right pane to the group selected on the left
+- Double-click = launch / relaunch, right-click = same menus as the other views, drag and drop between groups in the tree
+- The Icons / List choice and the option are remembered
 
 #### Button bar
 
@@ -174,7 +184,7 @@ Each application shows an **icon**:
 | **Settings** | Configure port range and log file |
 | **Log** | Open the log window |
 
-**View ▾** (List / Icons, group layout, icon size, expand / collapse all) and a **theme selector** (System / Light / Dark) are available at the bottom right.
+**View ▾** (List / Icons / Explorer, group layout, icon size, expand / collapse all) and a **theme selector** (System / Light / Dark) are available at the bottom right.
 
 #### Saving the configuration
 
@@ -230,6 +240,7 @@ Select **"— No proxy —"** to run a program without any SOCKS5 connection (lo
 - The remote IP is optional; `{bind_ip}` / `{bind_port}` resolve to the remote IP / port
 - Tunnel-only options (fixed local port, start tunnel without command, do not close on Kill) are disabled
 - **"Keep tunnel open"** still allows several instances to be relaunched
+- The status stays **"Running"** until the **last instance** is closed; with several instances, the status shows **"— N instances"**
 
 #### Environment variables and working directory
 
@@ -244,6 +255,19 @@ XAUTHORITY=C:\Users\me\.Xauthority
 - Merge order (last wins): launcher environment → **global environment** (Settings) → command environment
 - An empty value (`KEY=`) **removes** the inherited variable
 - Typical use: `ssh -Y` with X11 forwarding to a local X server (VcXsrv, Xming…) via `DISPLAY`
+
+#### Launchers that hand over to another process (Windows)
+
+Some programs open their real window in another process and exit immediately — for example
+**mintty** (Git for Windows terminal) or a browser launcher. On Windows, every launch is tracked
+with all the processes it opens (Windows *Job Object*): the application stays **"Running"** while
+the window is open, even without a proxy, and the number of instances is accurate.
+
+**"Kill"** stops the tunnel and the tracking but does **not** close windows opened this way
+(terminal, browser…), so that a whole browser is never closed by accident.
+
+A program that only hands the request over to an **already open** window (e.g. Firefox already
+running) cannot be tracked: its status ends right away.
 
 #### Keep tunnel open
 
@@ -314,7 +338,7 @@ Import automatically detects conflicts:
 ### Settings
 
 #### Display
-View (List / Icons), group layout in icon view (sections / tabs / side panel) and icon size.
+View (List / Icons / Explorer), group layout in icon view (sections / tabs / side panel) and icon size.
 
 #### Local port range
 Range within which local ports are **randomly** allocated to each tunnel.  
@@ -387,6 +411,8 @@ Stores preferences, global variables and collapsed groups. Saved automatically w
   "icon_layout": "sections",
   "icon_size": 48,
   "sidebar_include_sub": true,
+  "explorer_right": "icons",
+  "explorer_group_only": false,
   "theme": "Système",
   "log_file_enabled": false,
   "log_file_path": "ProxyTunnelAppLauncher.log",
@@ -476,6 +502,7 @@ ProxyTunnelAppLauncher/
     tunnel_manager.py        # TunnelManager — tunnel and process lifecycle
     config_io.py             # Read / write configs.json
     settings_io.py           # Read / write settings.json
+    win_process.py           # Windows: tracking of launched process trees (Job Objects)
     icon_utils.py            # Icon extraction and base64 encoding
     ui/
         main_window.py       # Main window (views controller, menus, groups)
@@ -484,6 +511,7 @@ ProxyTunnelAppLauncher/
         views/
             list_view.py     # List view (tree with groups)
             icon_view.py     # Icon view (tiles, sections / tabs / side panel)
+            explorer_view.py # Explorer view (group tree + running applications)
         dialogs/
             command_dialog.py    # Create / edit a command
             icon_picker_dialog.py # Icon picker (exe / dll / ico / images)
@@ -677,13 +705,23 @@ Chaque application affiche une **icône** :
 
 #### Vue icônes
 
-**Vue ▾** (en bas à droite) bascule entre la **Liste** et une vue **Icônes** façon bureau :
+**Vue ▾** (en bas à droite) bascule entre la **Liste**, une vue **Icônes** façon bureau et la vue **Explorateur** :
 
 - Une tuile par application : icône + nom ; l'**infobulle** affiche statut, port local, cible, proxy, groupe et commande résolue
 - **En cours** : liseré, fond et pastille verts — **proxy manquant** : liseré rouge — sélection : couleur de surbrillance
 - **Double-clic** = lancer / relancer, **clic droit** = même menu que la liste, glisser-déposer pour changer de groupe
 - Trois **dispositions des groupes** (menu Vue ▾ ou Paramètres) : **sections repliables**, **onglets** (un par groupe de 1er niveau ; survoler un onglet pendant un glisser l'ouvre) ou **panneau latéral** (arbre des groupes + grille, option *Inclure les sous-groupes*)
 - Taille des icônes : 32, 48, 64 ou 96 px
+
+#### Vue Explorateur
+
+Une vue en deux panneaux qui réunit l'arborescence des groupes et les applications en cours :
+
+- **À gauche** : groupes, sous-groupes et applications (icône + nom) avec une **pastille d'état** — verte = en cours, rouge = proxy manquant, anneau gris = arrêtée. Un groupe n'affiche une pastille verte que s'il est **replié** et contient des applications en cours
+- **À droite** : **uniquement les applications en cours**, en **Icônes** (tuiles avec infobulle) ou en **Liste** (nom, statut, cible, proxy, groupe — sans boutons d'action ni arborescence)
+- **« Groupe sélectionné uniquement »** limite le panneau droit au groupe choisi à gauche
+- Double-clic = lancer / relancer, clic droit = mêmes menus que les autres vues, glisser-déposer entre groupes dans l'arbre
+- Le choix Icônes / Liste et l'option sont mémorisés
 
 #### Barre de boutons
 
@@ -701,7 +739,7 @@ Chaque application affiche une **icône** :
 | **Paramètres** | Configurer la plage de ports et le journal |
 | **Journal** | Ouvrir la fenêtre de logs |
 
-Le menu **Vue ▾** (Liste / Icônes, disposition des groupes, taille des icônes, tout déplier / replier) et un sélecteur de **thème** (Système / Clair / Sombre) sont disponibles en bas à droite.
+Le menu **Vue ▾** (Liste / Icônes / Explorateur, disposition des groupes, taille des icônes, tout déplier / replier) et un sélecteur de **thème** (Système / Clair / Sombre) sont disponibles en bas à droite.
 
 #### Enregistrement de la configuration
 
@@ -757,6 +795,7 @@ Choisir **« — Aucun proxy — »** pour lancer un programme sans connexion SO
 - L'IP distante est facultative ; `{bind_ip}` / `{bind_port}` valent l'IP / le port distants
 - Les options propres au tunnel (port local fixe, démarrage sans commande, ne pas fermer au Tuer) sont désactivées
 - **« Maintenir le tunnel ouvert »** permet toujours de relancer plusieurs instances
+- Le statut reste **« En cours »** jusqu'à la fermeture de la **dernière instance** ; avec plusieurs instances, le statut affiche **« — N instances »**
 
 #### Variables d'environnement et dossier de travail
 
@@ -771,6 +810,20 @@ XAUTHORITY=C:\Users\moi\.Xauthority
 - Ordre de fusion (le dernier gagne) : environnement du lanceur → **environnement global** (Paramètres) → environnement de la commande
 - Une valeur vide (`CLE=`) **supprime** la variable héritée
 - Cas typique : `ssh -Y` avec X11 forwarding vers un serveur X local (VcXsrv, Xming…) via `DISPLAY`
+
+#### Programmes qui passent la main à un autre processus (Windows)
+
+Certains programmes ouvrent leur vraie fenêtre dans un autre processus et se terminent aussitôt —
+par exemple **mintty** (terminal de Git for Windows) ou un lanceur de navigateur. Sous Windows,
+chaque lancement est suivi avec tous les processus qu'il ouvre (*Job Object* Windows) :
+l'application reste **« En cours »** tant que la fenêtre est ouverte, même sans proxy, et le
+nombre d'instances est juste.
+
+**« Tuer »** arrête le tunnel et le suivi mais ne ferme **pas** les fenêtres ouvertes de cette
+façon (terminal, navigateur…), pour ne jamais fermer tout un navigateur par erreur.
+
+Un programme qui transmet seulement la demande à une fenêtre **déjà ouverte** (ex : Firefox déjà
+lancé) ne peut pas être suivi : son statut se termine aussitôt.
 
 #### Maintenir le tunnel ouvert
 
@@ -847,7 +900,7 @@ L'import détecte automatiquement les conflits :
 ### Paramètres
 
 #### Affichage
-Vue (Liste / Icônes), disposition des groupes en vue icônes (sections / onglets / panneau latéral) et taille des icônes.
+Vue (Liste / Icônes / Explorateur), disposition des groupes en vue icônes (sections / onglets / panneau latéral) et taille des icônes.
 
 #### Plage de ports locaux
 Plage dans laquelle les ports locaux sont alloués **aléatoirement** à chaque tunnel.
@@ -920,6 +973,8 @@ Stocke les préférences, les variables globales et les groupes repliés. Enregi
   "icon_layout": "sections",
   "icon_size": 48,
   "sidebar_include_sub": true,
+  "explorer_right": "icons",
+  "explorer_group_only": false,
   "theme": "Système",
   "log_file_enabled": false,
   "log_file_path": "ProxyTunnelAppLauncher.log",
@@ -1009,6 +1064,7 @@ ProxyTunnelAppLauncher/
     tunnel_manager.py        # TunnelManager — cycle de vie des tunnels et processus
     config_io.py             # Lecture / écriture de configs.json
     settings_io.py           # Lecture / écriture de settings.json
+    win_process.py           # Windows : suivi des arbres de processus lancés (Job Objects)
     icon_utils.py            # Extraction d'icônes et encodage base64
     ui/
         main_window.py       # Fenêtre principale (contrôleur des vues, menus, groupes)
@@ -1017,6 +1073,7 @@ ProxyTunnelAppLauncher/
         views/
             list_view.py     # Vue liste (arbre avec groupes)
             icon_view.py     # Vue icônes (tuiles, sections / onglets / panneau latéral)
+            explorer_view.py # Vue Explorateur (arbre des groupes + applications en cours)
         dialogs/
             command_dialog.py    # Créer / modifier une commande
             icon_picker_dialog.py # Choix d'icône (exe / dll / ico / images)

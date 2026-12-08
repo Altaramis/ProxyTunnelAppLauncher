@@ -1,6 +1,9 @@
 # Données locales sensibles — ne pas publier
 configs*.json
 settings*.json
+# Copies de sauvegarde et fichiers temporaires d'écriture (même contenu sensible)
+configs*.json.bak
+*.json.tmp
 ToDo.md
 
 # Logs

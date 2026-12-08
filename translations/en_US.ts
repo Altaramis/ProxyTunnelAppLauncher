@@ -256,6 +256,57 @@ and to the global environment. "KEY=" (empty) removes the variable.
     </message>
 </context>
 <context>
+    <name>ExplorerView</name>
+    <message>
+        <source>Groupe sélectionné uniquement</source>
+        <translation>Selected group only</translation>
+    </message>
+    <message>
+        <source>Icônes</source>
+        <translation>Icons</translation>
+    </message>
+    <message>
+        <source>Liste</source>
+        <translation>List</translation>
+    </message>
+    <message>
+        <source>Aucune application en cours</source>
+        <translation>No running application</translation>
+    </message>
+    <message>
+        <source>racine</source>
+        <translation>root</translation>
+    </message>
+    <message>
+        <source>Applications en cours ({})</source>
+        <translation>Running applications ({})</translation>
+    </message>
+    <message>
+        <source>dans ce groupe</source>
+        <translation>in this group</translation>
+    </message>
+    <message>
+        <source>Nom</source>
+        <translation>Name</translation>
+    </message>
+    <message>
+        <source>Statut</source>
+        <translation>Status</translation>
+    </message>
+    <message>
+        <source>Cible</source>
+        <translation>Target</translation>
+    </message>
+    <message>
+        <source>Proxy</source>
+        <translation>Proxy</translation>
+    </message>
+    <message>
+        <source>Groupe</source>
+        <translation>Group</translation>
+    </message>
+</context>
+<context>
     <name>IconPickerDialog</name>
     <message>
         <source>Choisir une icône</source>
@@ -857,6 +908,14 @@ L'écraser quand même ?
 Overwrite it anyway?
 (a copy will be kept in {}.bak)</translation>
     </message>
+    <message>
+        <source>Explorateur</source>
+        <translation>Explorer</translation>
+    </message>
+    <message>
+        <source> — {} instances</source>
+        <translation> — {} instances</translation>
+    </message>
 </context>
 <context>
     <name>ProxyManagerDialog</name>
@@ -1121,6 +1180,10 @@ e.g.: DISPLAY={localhost}:0.0</translation>
     <message>
         <source>{} px</source>
         <translation>{} px</translation>
+    </message>
+    <message>
+        <source>Explorateur</source>
+        <translation>Explorer</translation>
     </message>
 </context>
 <context>

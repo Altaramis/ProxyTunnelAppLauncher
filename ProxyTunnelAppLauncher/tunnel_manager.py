@@ -19,6 +19,7 @@ from PyQt6.QtCore import QObject, pyqtSignal
 
 from .forwarder import SimpleForwarder
 from .models import CommandEntry, PortRangeExhaustedError, ProxyProfile, resolve_text
+from .win_process import popen_tracked
 
 
 class SentinelProcess:
@@ -95,6 +96,14 @@ class TunnelManager(QObject):
     def is_running(self, command_name: str) -> bool:
         return command_name in self._sessions
 
+    def instance_count(self, command_name: str) -> int:
+        """Nombre de processus suivis (instances ouvertes) pour la commande."""
+        s = self._sessions.get(command_name)
+        if not s:
+            return 0
+        with self._lock:
+            return sum(1 for p in s._processes if p.poll() is None)
+
     def get_local_port(self, command_name: str) -> Optional[int]:
         s = self._sessions.get(command_name)
         return s.local_port if s else None
@@ -159,7 +168,10 @@ class TunnelManager(QObject):
             self.session_ended.emit(command_name)
             return
         with self._lock:
-            alive = [p for p in session._processes if p.poll() is None]
+            # Les fenêtres ouvertes par un relais (terminal, navigateur…) ne sont pas
+            # fermées : seul le suivi s'arrête, comme avant.
+            alive = [p for p in session._processes
+                     if p.poll() is None and not getattr(p, "relayed", False)]
         if alive:
             for proc in alive:
                 try:
@@ -250,12 +262,12 @@ class TunnelManager(QObject):
         cwd = resolve_text(cmd.cwd, self.global_vars, bind_ip, bind_port) or None
         if cmd.console:
             if sys.platform == "win32":
-                return subprocess.Popen(args, env=env, cwd=cwd,
-                                        creationflags=subprocess.CREATE_NEW_CONSOLE)
+                return popen_tracked(args, env=env, cwd=cwd,
+                                     creationflags=subprocess.CREATE_NEW_CONSOLE)
             if sys.platform == "darwin":
                 return self._launch_console_macos(resolved_cmd, env, cwd)
             return self._launch_console_linux(resolved_cmd, env, cwd)
-        return subprocess.Popen(
+        return popen_tracked(
             args,
             env=env,
             cwd=cwd,
@@ -342,31 +354,52 @@ class TunnelManager(QObject):
                     "Installez xterm, gnome-terminal, konsole ou xfce4-terminal.")
         )
 
-    def _teardown(self, command_name: str):
+    def _teardown(self, command_name: str, only: Optional[TunnelSession] = None):
+        """Ferme la session `command_name`. Avec `only`, seulement si c'est encore
+        cette session (un watcher tardif ne doit pas fermer une nouvelle session)."""
         with self._lock:
-            session = self._sessions.pop(command_name, None)
-        if session and session.forwarder:
+            current = self._sessions.get(command_name)
+            if current is None or (only is not None and current is not only):
+                return
+            session = self._sessions.pop(command_name)
+        if session.forwarder:
             session.forwarder.stop()
             self.log_fn("INFO", f"[{command_name}] tunnel fermé")
 
     def _process_watcher(self, session: TunnelSession, proc):
-        proc.wait()
-        code = proc.returncode
+        name = session.command_name
+        popen = getattr(proc, "popen", None)
+        if popen is not None:                      # JobProcess (Windows)
+            popen.wait()
+            if proc.poll() is None and not session.killed:
+                self.log_fn("INFO", f"[{name}] processus lancé terminé (code {popen.returncode}) — "
+                                    f"suivi des processus qu'il a ouverts ({proc.descendants_alive()})")
+                proc.wait()                        # jusqu'à la fermeture du dernier descendant
+        else:
+            proc.wait()
+        code = popen.returncode if popen is not None else proc.returncode
         lvl = "INFO" if code == 0 else "WARNING"
-        self.log_fn(lvl, f"[{session.command_name}] processus terminé (code {code})")
+        self.log_fn(lvl, f"[{name}] processus terminé (code {code})")
+
         with self._lock:
             try:
                 session._processes.remove(proc)
             except ValueError:
                 pass
             remaining = len(session._processes)
+            # Après « Tuer », les fenêtres d'un relais ne retiennent pas la session
+            remaining_own = sum(1 for p in session._processes if not getattr(p, "relayed", False))
+
         if session.keep_alive and not session.killed:
-            self.log_fn("INFO", f"[{session.command_name}] tunnel maintenu (keep_alive)")
+            self.log_fn("INFO", f"[{name}] tunnel maintenu (keep_alive)")
             return
-        if remaining > 0:
+        if (remaining_own if session.killed else remaining) > 0:
             return
-        self._teardown(session.command_name)
-        self.session_ended.emit(session.command_name)
+        with self._lock:
+            still_current = self._sessions.get(name) is session
+        if still_current:
+            self._teardown(name, only=session)
+            self.session_ended.emit(name)
 
     def _pipe_reader(self, pipe, command_name: str, level: str, exe: str):
         try:

@@ -27,6 +27,7 @@ class SettingsDialog(QDialog):
         self.view_combo = QComboBox()
         self.view_combo.addItem(self.tr("Liste"), "list")
         self.view_combo.addItem(self.tr("Icônes"), "icons")
+        self.view_combo.addItem(self.tr("Explorateur"), "explorer")
         self.view_combo.setCurrentIndex(max(0, self.view_combo.findData(settings.view_mode)))
         form_view.addRow(self.tr("Vue"), self.view_combo)
 

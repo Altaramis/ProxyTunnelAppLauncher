@@ -41,6 +41,7 @@ from .dialogs.settings_dialog import SettingsDialog
 from .dialogs.variables_dialog import VariablesDialog
 from .log_window import LogWindow
 from .tree_delegate import TreeDelegate
+from .views.explorer_view import ExplorerView
 from .views.icon_view import IconView
 from .views.list_view import (COL_ACTIONS, COL_NAME, COL_PROXY, COL_STATUS,
                               COL_TARGET, CommandListView)
@@ -203,7 +204,7 @@ class MainWindow(QMainWindow):
         hdr.setSectionResizeMode(COL_PROXY,   QHeaderView.ResizeMode.Interactive)
         hdr.setSectionResizeMode(COL_ACTIONS, QHeaderView.ResizeMode.ResizeToContents)
         self.list_view.setColumnWidth(COL_NAME,   200)
-        self.list_view.setColumnWidth(COL_STATUS, 170)
+        self.list_view.setColumnWidth(COL_STATUS, 230)
         self.list_view.setColumnWidth(COL_TARGET, 160)
         self.list_view.setColumnWidth(COL_PROXY,  140)
         hdr.setSectionsMovable(False)
@@ -215,9 +216,13 @@ class MainWindow(QMainWindow):
         # ── Vue icônes ────────────────────────────────────────────────────
         self.icon_view = IconView(self)
 
+        # ── Vue explorateur ───────────────────────────────────────────────
+        self.explorer_view = ExplorerView(self)
+
         self.view_stack = QStackedWidget()
         self.view_stack.addWidget(self.list_view)
         self.view_stack.addWidget(self.icon_view)
+        self.view_stack.addWidget(self.explorer_view)
         layout.addWidget(self.view_stack, 1)
 
         # ── Bottom bar ────────────────────────────────────────────────────
@@ -305,13 +310,17 @@ class MainWindow(QMainWindow):
     # ── Vues ──────────────────────────────────────────────────────────────
 
     def _active_view(self):
-        return self.icon_view if self.settings.view_mode == "icons" else self.list_view
+        return {"icons": self.icon_view, "explorer": self.explorer_view}.get(
+            self.settings.view_mode, self.list_view)
+
+    def _all_views(self) -> set:
+        return {self.list_view, self.icon_view, self.explorer_view}
 
     def _rebuild_views(self):
         """Reconstruit la vue affichée ; l'autre sera reconstruite à son affichage."""
         active = self._active_view()
         active.rebuild()
-        self._dirty_views = {self.list_view, self.icon_view} - {active}
+        self._dirty_views = self._all_views() - {active}
         self._update_status_bar()
 
     def _apply_view_mode(self):
@@ -333,7 +342,8 @@ class MainWindow(QMainWindow):
 
     def _fill_view_menu(self, menu: QMenu):
         menu.clear()
-        for mode, label in (("list", self.tr("Liste")), ("icons", self.tr("Icônes"))):
+        for mode, label in (("list", self.tr("Liste")), ("icons", self.tr("Icônes")),
+                            ("explorer", self.tr("Explorateur"))):
             act = menu.addAction(label)
             act.setCheckable(True)
             act.setChecked(self.settings.view_mode == mode)
@@ -440,6 +450,7 @@ class MainWindow(QMainWindow):
             port = self.tunnel_manager.get_local_port(cmd.name)
             status = (self.tr("En cours (direct)") if port is None
                       else self.tr("En cours — 127.0.0.1:{}").format(port))
+            status += self._instances_suffix(cmd.name)
             status = f"<span style='color:#27ae60'><b>● {e(status)}</b></span>"
         else:
             status = f"<span style='color:#7f8c8d'>○ {e(self.tr('Arrêté'))}</span>"
@@ -476,11 +487,20 @@ class MainWindow(QMainWindow):
             return resolve_text(cmd.command, self.settings.variables, "127.0.0.1", str(port))
         return resolve_text(cmd.command, self.settings.variables, "127.0.0.1", "?")
 
+    def running_text(self, name: str) -> str:
+        return self._running_text(name)
+
+    def _instances_suffix(self, name: str) -> str:
+        n = self.tunnel_manager.instance_count(name)
+        return self.tr(" — {} instances").format(n) if n > 1 else ""
+
     def _running_text(self, name: str) -> str:
         port = self.tunnel_manager.get_local_port(name)
         if port is None:
-            return self.tr("  ● En cours  (direct)")
-        return self.tr("  ● En cours  127.0.0.1:{}").format(port)
+            text = self.tr("  ● En cours  (direct)")
+        else:
+            text = self.tr("  ● En cours  127.0.0.1:{}").format(port)
+        return text + self._instances_suffix(name)
 
     def make_status_widget(self, cmd: CommandEntry) -> QWidget:
         w = QWidget()
@@ -562,7 +582,7 @@ class MainWindow(QMainWindow):
         g = find_group(self.app_config, path)
         if g is not None and g.collapsed != collapsed:
             g.collapsed = collapsed
-            self._dirty_views |= {self.list_view, self.icon_view} - {self._active_view()}
+            self._dirty_views |= self._all_views() - {self._active_view()}
 
     def move_command(self, name: str, group: str, index: int = -1):
         if move_command(self.app_config, name, group, index):

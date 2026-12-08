@@ -369,7 +369,9 @@ class AppSettings:
     language: str = "fr_FR"
     variables: Dict[str, str] = field(default_factory=lambda: dict(DEFAULT_VARIABLES))
     env: Dict[str, str] = field(default_factory=dict)
-    view_mode: str = "list"            # "list" | "icons"
+    view_mode: str = "list"            # "list" | "icons" | "explorer"
+    explorer_right: str = "icons"      # vue Explorateur, panneau droit : "icons" | "list"
+    explorer_group_only: bool = False  # vue Explorateur : seulement le groupe sélectionné
     icon_layout: str = "sections"      # "sections" | "tabs" | "sidebar"
     icon_size: int = 48
     sidebar_include_sub: bool = True
@@ -380,6 +382,8 @@ class AppSettings:
         return {
             "collapsed_groups": self.collapsed_groups or [],
             "view_mode": self.view_mode,
+            "explorer_right": self.explorer_right,
+            "explorer_group_only": self.explorer_group_only,
             "icon_layout": self.icon_layout,
             "icon_size": self.icon_size,
             "sidebar_include_sub": self.sidebar_include_sub,
@@ -406,7 +410,9 @@ class AppSettings:
             language=d.get("language", "fr_FR"),
             variables=d.get("variables", dict(DEFAULT_VARIABLES)),
             env={str(k): str(v) for k, v in (d.get("env") or {}).items()},
-            view_mode=d.get("view_mode", "list") if d.get("view_mode") in ("list", "icons") else "list",
+            view_mode=d.get("view_mode") if d.get("view_mode") in ("list", "icons", "explorer") else "list",
+            explorer_right=d.get("explorer_right") if d.get("explorer_right") in ("icons", "list") else "icons",
+            explorer_group_only=bool(d.get("explorer_group_only", False)),
             icon_layout=(d.get("icon_layout", "sections")
                          if d.get("icon_layout") in ("sections", "tabs", "sidebar") else "sections"),
             icon_size=int(d.get("icon_size", 48)),

@@ -34,7 +34,16 @@ Two other group layouts: one **tab** per top-level group, or a **group tree** ne
   <img src="screenshots/en/04_icons_sidebar.png" width="405" alt="Icon view — tabs and side panel">
 </p>
 
-### 4. Tooltip
+### 4. Explorer view
+
+Group tree on the left with each application's **status dot** (a dot on a group only when it is collapsed); on the right, **only the running applications**, as icons or as a simple list (status, target, proxy, group). **"2 instances"** shows an application opened twice.
+
+<p align="center">
+  <img src="screenshots/en/18_explorer_icons.png" width="405" alt="Explorer view">
+  <img src="screenshots/en/19_explorer_list.png" width="405" alt="Explorer view">
+</p>
+
+### 5. Tooltip
 
 Hovering a tile shows status, local port, target, proxy, group and the **resolved command**.
 
@@ -42,7 +51,7 @@ Hovering a tile shows status, local port, target, proxy, group and the **resolve
   <img src="screenshots/en/05_icons_tooltip.png" width="600" alt="Tooltip">
 </p>
 
-### 5. Context menus
+### 6. Context menus
 
 Right-click an application (launch, edit, change icon, **move to** a group…) or a group (**launch / kill the whole group**, rename, new subgroup…).
 
@@ -51,7 +60,7 @@ Right-click an application (launch, edit, change icon, **move to** a group…) o
   <img src="screenshots/en/07_icons_group_menu.png" width="405" alt="Context menus">
 </p>
 
-### 6. Filter
+### 7. Filter
 
 The filter field narrows both views (name, target, proxy, group, command).
 
@@ -60,7 +69,7 @@ The filter field narrows both views (name, target, proxy, group, command).
   <img src="screenshots/en/09_list_filter.png" width="405" alt="Filter">
 </p>
 
-### 7. Saving the configuration
+### 8. Saving the configuration
 
 Unsaved changes are flagged by `*` in the title and **"Unsaved changes"** in the status bar. **Save** (Ctrl+S) writes `configs.json`, **Reload** discards the changes; on exit you are asked whether to save.
 
@@ -69,7 +78,7 @@ Unsaved changes are flagged by `*` in the title and **"Unsaved changes"** in the
   <img src="screenshots/en/17_unsaved_exit_prompt.png" width="405" alt="Saving the configuration">
 </p>
 
-### 8. Command dialog
+### 9. Command dialog
 
 Group, icon, target, proxy, command template with placeholders and live preview, working directory, environment and tunnel options.
 
@@ -77,7 +86,7 @@ Group, icon, target, proxy, command template with placeholders and live preview,
   <img src="screenshots/en/10_command_dialog.png" width="820" alt="Command dialog">
 </p>
 
-### 9. Icon picker
+### 10. Icon picker
 
 Every icon of an `.exe` / `.dll` / `.icl`, `.ico` files or images; or the automatic icon.
 
@@ -85,7 +94,7 @@ Every icon of an `.exe` / `.dll` / `.icl`, `.ico` files or images; or the automa
   <img src="screenshots/en/11_icon_picker.png" width="460" alt="Icon picker">
 </p>
 
-### 10. Proxy profiles
+### 11. Proxy profiles
 
 Reusable named SOCKS5 profiles, with optional authentication and a connection test.
 
@@ -94,7 +103,7 @@ Reusable named SOCKS5 profiles, with optional authentication and a connection te
   <img src="screenshots/en/14_proxy_profile.png" width="405" alt="Proxy profiles">
 </p>
 
-### 11. Global variables
+### 12. Global variables
 
 Values reusable in every field as `{name}` (paths, ports, arguments…).
 
@@ -102,7 +111,7 @@ Values reusable in every field as `{name}` (paths, ports, arguments…).
   <img src="screenshots/en/15_variables.png" width="600" alt="Global variables">
 </p>
 
-### 12. Settings
+### 13. Settings
 
 Display (view, group layout, icon size), log file, port range, global environment, language.
 
@@ -142,7 +151,16 @@ Deux autres dispositions : un **onglet** par groupe de 1er niveau, ou un **arbre
   <img src="screenshots/fr/04_icons_sidebar.png" width="405" alt="Vue icônes — onglets et panneau latéral">
 </p>
 
-### 4. Infobulle
+### 4. Vue Explorateur
+
+Arbre des groupes à gauche avec la **pastille d'état** de chaque application (pastille sur un groupe seulement s'il est replié) ; à droite, **uniquement les applications en cours**, en icônes ou en liste simple (statut, cible, proxy, groupe). **« 2 instances »** signale une application ouverte deux fois.
+
+<p align="center">
+  <img src="screenshots/fr/18_explorer_icons.png" width="405" alt="Vue Explorateur">
+  <img src="screenshots/fr/19_explorer_list.png" width="405" alt="Vue Explorateur">
+</p>
+
+### 5. Infobulle
 
 Au survol d'une tuile : statut, port local, cible, proxy, groupe et **commande résolue**.
 
@@ -150,7 +168,7 @@ Au survol d'une tuile : statut, port local, cible, proxy, groupe et **commande r
   <img src="screenshots/fr/05_icons_tooltip.png" width="600" alt="Infobulle">
 </p>
 
-### 5. Menus contextuels
+### 6. Menus contextuels
 
 Clic droit sur une application (lancer, modifier, changer l'icône, **déplacer vers** un groupe…) ou sur un groupe (**lancer / tuer tout le groupe**, renommer, nouveau sous-groupe…).
 
@@ -159,7 +177,7 @@ Clic droit sur une application (lancer, modifier, changer l'icône, **déplacer 
   <img src="screenshots/fr/07_icons_group_menu.png" width="405" alt="Menus contextuels">
 </p>
 
-### 6. Filtre
+### 7. Filtre
 
 Le champ Filtrer restreint les deux vues (nom, cible, proxy, groupe, commande).
 
@@ -168,7 +186,7 @@ Le champ Filtrer restreint les deux vues (nom, cible, proxy, groupe, commande).
   <img src="screenshots/fr/09_list_filter.png" width="405" alt="Filtre">
 </p>
 
-### 7. Enregistrement de la configuration
+### 8. Enregistrement de la configuration
 
 Les modifications non enregistrées sont signalées par `*` dans le titre et **« Modifications non enregistrées »** dans la barre d'état. **Enregistrer** (Ctrl+S) écrit `configs.json`, **Recharger** abandonne les modifications ; à la sortie, l'enregistrement est proposé.
 
@@ -177,7 +195,7 @@ Les modifications non enregistrées sont signalées par `*` dans le titre et **�
   <img src="screenshots/fr/17_unsaved_exit_prompt.png" width="405" alt="Enregistrement de la configuration">
 </p>
 
-### 8. Dialogue de commande
+### 9. Dialogue de commande
 
 Groupe, icône, cible, proxy, template avec placeholders et aperçu en temps réel, dossier de travail, environnement et options du tunnel.
 
@@ -185,7 +203,7 @@ Groupe, icône, cible, proxy, template avec placeholders et aperçu en temps ré
   <img src="screenshots/fr/10_command_dialog.png" width="820" alt="Dialogue de commande">
 </p>
 
-### 9. Choix d'icône
+### 10. Choix d'icône
 
 Toutes les icônes d'un `.exe` / `.dll` / `.icl`, les `.ico` ou des images ; ou l'icône automatique.
 
@@ -193,7 +211,7 @@ Toutes les icônes d'un `.exe` / `.dll` / `.icl`, les `.ico` ou des images ; ou 
   <img src="screenshots/fr/11_icon_picker.png" width="460" alt="Choix d'icône">
 </p>
 
-### 10. Profils proxy
+### 11. Profils proxy
 
 Profils SOCKS5 nommés et réutilisables, authentification optionnelle et test de connexion.
 
@@ -202,7 +220,7 @@ Profils SOCKS5 nommés et réutilisables, authentification optionnelle et test d
   <img src="screenshots/fr/14_proxy_profile.png" width="405" alt="Profils proxy">
 </p>
 
-### 11. Variables globales
+### 12. Variables globales
 
 Valeurs réutilisables dans tous les champs sous la forme `{nom}` (chemins, ports, arguments…).
 
@@ -210,7 +228,7 @@ Valeurs réutilisables dans tous les champs sous la forme `{nom}` (chemins, port
   <img src="screenshots/fr/15_variables.png" width="600" alt="Variables globales">
 </p>
 
-### 12. Paramètres
+### 13. Paramètres
 
 Affichage (vue, disposition des groupes, taille des icônes), journal, plage de ports, environnement global, langue.
 
